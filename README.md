@@ -28,7 +28,7 @@ The old Flask/Pinecone examples remain in the repository as legacy experiments. 
 
 Requirements: Python 3.11+, Node.js 20+, a Gemini API key, and a Neon Postgres database with pgvector available. The local embedding model downloads the first time it is used; first startup or first chat can take longer.
 
-1. Create a Neon project and copy its connection string (use SSL). Create a `.env` from `.env.example` and set `GEMINI_API_KEY`, `DATABASE_URL`, and a long random `ADMIN_API_KEY`. Keep `.env` private.
+1. Create a Neon project and copy its connection string (use SSL). Create a `.env` from `.env.example` and set `GEMINI_API_KEY` and `DATABASE_URL`. Keep `.env` private.
 2. From the project root:
 
    ```powershell
@@ -50,7 +50,7 @@ Requirements: Python 3.11+, Node.js 20+, a Gemini API key, and a Neon Postgres d
    npm run dev
    ```
 
-   Open the Vite URL (usually `http://localhost:5173`). The admin console is protected by `ADMIN_API_KEY` from `.env`.
+   Open the Vite URL (usually `http://localhost:5173`). The chat UI has no PDF upload controls; add documents with the local uploader below.
 
 ## Chat history and retention
 
@@ -60,15 +60,22 @@ History queries immediately exclude messages older than 24 hours, and API reques
 
 Do not use this feature for patient records or sensitive medical information. Anyone with access to the browser profile can see its history until it expires or is cleared.
 
-## Knowledge-base admin console
+## Add PDFs with the local uploader
 
-The chat's **Knowledge base** button opens a separate admin screen. Enter the `ADMIN_API_KEY` configured for the API, select a PDF, and choose **Upload & index**. The protected admin API extracts the PDF text, splits it into chunks, generates local embeddings, and saves the chunks and vectors in Neon. Chat questions use the same local model for retrieval; Gemini is used only to generate the answer. The original uploaded PDF is discarded; Render's temporary filesystem is not used as storage. The admin screen can list indexed files and remove a file's chunks from Neon.
+PDFs are processed on your Windows computer, not uploaded through the public Vercel site or Render API. The uploader runs `BAAI/bge-small-en-v1.5` locally and connects directly to Neon to save extracted text and 384-dimensional pgvector embeddings. The deployed chat uses the same model for query embeddings and Gemini only for answer generation. The original PDF is not stored in Neon.
 
-Uploads currently support non-encrypted, text-selectable PDFs up to 20 MB, 1,000 pages, and 5,000 extracted text chunks. Scanned PDFs require OCR beforehand. Re-uploading the exact same file skips already-indexed chunks. Local embedding avoids Gemini embedding request quotas, though indexing uses Render CPU and can take a few minutes for large PDFs. `ADMIN_API_KEY` must be a long, unique secret. Admin access is shared-secret access, not individual accounts: only give it to trusted administrators, don't place it in frontend environment variables or screenshots, and rotate it in Render if it's exposed. The key stays in the admin tab's memory and is sent only to the API. This admin tool is for a demo knowledge base, not patient records or PHI.
+To build the Windows executable:
 
-Embeddings and extracted text live in **Neon Postgres** (the `medical_documents` table with 384-dimensional pgvector embeddings from `BAAI/bge-small-en-v1.5`). Render runs the API and performs embedding inference; Vercel serves the UI. Neither is the knowledge-base storage.
+```powershell
+python -m pip install -r requirements-uploader.txt
+.\scripts\build_pdf_uploader.ps1
+```
 
-If the database already contains 768-dimensional Gemini embeddings, delete the old indexed PDFs and re-upload them after deploying this change. The API automatically changes an empty table to the new dimension, but deliberately refuses to discard existing vectors.
+Run `dist\ClarityPDFUploader.exe`, paste the Neon connection string (use SSL), choose a PDF, and click **Embed locally and upload to Neon**. The connection string is masked and used only in memory; it is not saved or bundled into the executable. The model downloads the first time and is cached on that computer. Keep the executable private and never share your Neon connection string.
+
+Uploads support non-encrypted, text-selectable PDFs up to 20 MB, 1,000 pages, and 5,000 extracted chunks. Scanned PDFs require OCR beforehand. Re-uploading the same PDF skips chunks already in Neon. Indexing uses local CPU and can take a few minutes. The command-line alternative for PDFs in `Data\` is `python scripts/ingest_documents.py` with `DATABASE_URL` configured locally.
+
+Extracted text and vectors live in Neon Postgres in `medical_documents`; the public API has no document upload or admin routes. Render still runs the local model for chat-query embeddings, so it uses some memory, but it no longer reads or embeds large PDFs. The empty-table schema automatically migrates from 768 to 384 dimensions. If the table already contains old 768-dimensional vectors, the migration stops rather than deleting them; remove/rebuild those documents before switching.
 
 ## Free deployment guide
 
@@ -81,9 +88,9 @@ The free plans and AI quotas can change and may include usage limits, cold start
 
 ### 2. Render API
 
-1. Create a Gemini API key for the model. Create a long, random admin key (for example, generate one locally with Python: `python -c "import secrets; print(secrets.token_urlsafe(32))"`).
+1. Create a Gemini API key for answer generation.
 2. In Render, create a Web Service from this repository at the **repository root**; `render.yaml` supplies the build/start commands.
-3. In the Render service's environment, set `GEMINI_API_KEY`, `DATABASE_URL`, and `ADMIN_API_KEY`. `GEMINI_MODEL` defaults to `gemini-3.8-flash`. For the first deploy, set `FRONTEND_ORIGINS` to `http://localhost:5173` for local testing.
+3. In the Render service's environment, set `GEMINI_API_KEY` and `DATABASE_URL`. `GEMINI_MODEL` defaults to `gemini-3.8-flash`. For the first deploy, set `FRONTEND_ORIGINS` to `http://localhost:5173` for local testing.
 4. Deploy. Confirm `https://<your-render-service>.onrender.com/health` returns `{"status":"ok"}`.
 
 ### 3. Vercel frontend
@@ -102,28 +109,22 @@ The free plans and AI quotas can change and may include usage limits, cold start
 
 ### 5. Add the bundled book and test the public demo
 
-1. Open your Vercel site and choose **Knowledge base**.
-2. Enter the Render `ADMIN_API_KEY` when prompted. Select `Data/Medical_book.pdf` from your local checkout and upload it. Stay on the page until indexing finishes. This initializes the Neon vector table and indexes the book; you don't need to run the CLI ingestion script as well.
-3. Ask a general, non-personal health question in the chat and check that the answer includes source cards.
-4. Share only the public Vercel site with demo users. **Never share the admin key or the Render admin/API controls.** Do not solicit real patient details. Public demos can incur Gemini usage; set provider billing/quotas and usage alerts where available.
+1. Build and run the local uploader as described above.
+2. Select `Data\Medical_book.pdf`, enter the Neon connection string, and wait for indexing to complete.
+3. Ask a general, non-personal health question in the public Vercel chat and check that the answer includes source cards.
+4. Share only the public Vercel site with demo users. Do not solicit real patient details. Public demos can incur Gemini answer-generation usage; set provider billing/quotas and usage alerts where available.
 
-Additional authorized PDFs can be added later via **Knowledge base → Upload & index**. Delete a document from that screen to remove its extracted passages and vectors from Neon.
+Additional authorized PDFs can be added later with the local uploader. Do not enter patient records or protected health information.
 
 ## API
 
-`POST /api/chat` stores successful exchanges and requires the frontend's `X-Chat-Session` header. The React app creates and manages this opaque per-browser token. `GET /api/chat/history` restores that session's unexpired messages; `DELETE /api/chat/history` clears them. Admin-only document operations:
+`POST /api/chat` stores successful exchanges and requires the frontend's `X-Chat-Session` header. The React app creates and manages this opaque per-browser token. `GET /api/chat/history` restores that session's unexpired messages; `DELETE /api/chat/history` clears them.
 
 ```json
 {"message":"What can help with seasonal allergies?"}
 ```
 
-Returns an answer, a list of cited sources, and any source availability warnings. Inputs are limited to 2,000 characters. `/health` is intended for service health checks.
-
-The admin API uses `Authorization: Bearer <ADMIN_API_KEY>`:
-
-- `GET /api/admin/documents` — list indexed PDFs.
-- `POST /api/admin/documents` — multipart upload with field `file`.
-- `DELETE /api/admin/documents?source=<document source>` — remove one PDF's chunks.
+Returns an answer, a list of cited sources, and any source availability warnings. Inputs are limited to 2,000 characters. `/health` is intended for service health checks. PDF ingestion is intentionally not exposed by the public API.
 
 ## Safety and privacy limits
 

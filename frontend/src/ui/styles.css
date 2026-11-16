@@ -111,8 +111,6 @@ a.citation:hover { border-color: #c1dccb; background: #f8fcf8; }
 .error-banner button { display: grid; place-items: center; border: 0; background: none; color: inherit; }
 .scrim { display: none; }
 .topbar-actions { display: flex; align-items: center; gap: 20px; }
-.admin-open-button { display: flex; align-items: center; gap: 7px; padding: 8px 11px; border: 1px solid #e1eae2; border-radius: 9px; background: #fff; color: #597669; font-size: 11px; transition: .18s ease; }
-.admin-open-button:hover { border-color: #aacbb7; color: #39705b; transform: translateY(-1px); }
 
 @keyframes rise-in { from { opacity: 0; transform: translateY(9px); } to { opacity: 1; transform: translateY(0); } }
 @keyframes orb-float { 0%, 100% { transform: rotate(-4deg) translateY(0); } 50% { transform: rotate(-1deg) translateY(-5px); } }
@@ -130,8 +128,6 @@ a.citation:hover { border-color: #c1dccb; background: #f8fcf8; }
   .secure-label { font-size: 0; gap: 0; }
   .secure-label svg { width: 17px; height: 17px; }
   .topbar-actions { gap: 10px; }
-  .admin-open-button { width: 33px; height: 33px; justify-content: center; padding: 0; font-size: 0; }
-  .admin-open-button svg { width: 16px; height: 16px; }
   .conversation { padding: 25px 20px 35px; }
   .welcome { justify-content: center; padding-top: 5px; }
   .welcome-orb { width: 62px; height: 62px; margin-bottom: 23px; }

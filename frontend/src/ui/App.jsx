@@ -4,7 +4,6 @@ import {
   ArrowUp,
   BookOpen,
   Check,
-  Database,
   ExternalLink,
   HeartPulse,
   Menu,
@@ -14,7 +13,6 @@ import {
   Stethoscope,
   X,
 } from "lucide-react";
-import AdminConsole from "./AdminConsole.jsx";
 
 const API_URL = (import.meta.env.VITE_API_URL || "http://localhost:8000").replace(/\/$/, "");
 const CHAT_SESSION_KEY = "clarity-chat-session";
@@ -105,7 +103,6 @@ export default function App() {
   const [error, setError] = useState("");
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [showScroll, setShowScroll] = useState(false);
-  const [adminOpen, setAdminOpen] = useState(false);
   const [chatSession, setChatSession] = useState(getChatSession);
   const feedRef = useRef(null);
   const inputRef = useRef(null);
@@ -206,8 +203,6 @@ export default function App() {
     if (feed) setShowScroll(feed.scrollHeight - feed.scrollTop - feed.clientHeight > 160);
   }
 
-  if (adminOpen) return <AdminConsole onBack={() => setAdminOpen(false)} />;
-
   return (
     <div className="app-shell">
       <aside className={`sidebar ${sidebarOpen ? "sidebar-open" : ""}`}>
@@ -234,7 +229,6 @@ export default function App() {
           <button className="icon-button mobile-menu" onClick={() => setSidebarOpen(true)} aria-label="Open menu"><Menu size={19} /></button>
           <div className="topbar-context"><span className="context-dot" /> A calmer way to understand your health</div>
           <div className="topbar-actions">
-            <button className="admin-open-button" onClick={() => setAdminOpen(true)}><Database size={15} /> Knowledge base</button>
             <div className="secure-label"><ShieldCheck size={15} /> 24-hour history</div>
           </div>
         </header>

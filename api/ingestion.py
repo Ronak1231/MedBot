@@ -9,7 +9,7 @@ from pypdf import PdfReader
 from pypdf.errors import PdfReadError
 
 from api.database import connect, ensure_schema
-from api.providers import embed_texts
+from api.embeddings import embed_texts
 
 
 logger = logging.getLogger(__name__)

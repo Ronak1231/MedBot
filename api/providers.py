@@ -1,11 +1,10 @@
 import os
 from functools import lru_cache
 
-from fastembed import TextEmbedding
 from google import genai
 from google.genai import types
 
-from api.settings import DEFAULT_GEMINI_MODEL, LOCAL_EMBEDDING_MODEL, VECTOR_DIMENSION
+from api.settings import DEFAULT_GEMINI_MODEL
 
 
 @lru_cache(maxsize=1)
@@ -14,29 +13,6 @@ def get_gemini_client():
     if not api_key:
         raise RuntimeError("GEMINI_API_KEY is not configured.")
     return genai.Client(api_key=api_key)
-
-
-@lru_cache(maxsize=1)
-def get_embedding_model():
-    return TextEmbedding(model_name=LOCAL_EMBEDDING_MODEL)
-
-
-def embed_texts(texts):
-    if not texts:
-        return []
-    vectors = [
-        vector.tolist()
-        for vector in get_embedding_model().embed(texts, batch_size=32)
-    ]
-    if len(vectors) != len(texts):
-        raise RuntimeError("The local embedding model returned an unexpected number of vectors.")
-    if any(len(vector) != VECTOR_DIMENSION for vector in vectors):
-        raise RuntimeError("The local embedding model returned vectors with an unexpected dimension.")
-    return vectors
-
-
-def embed_text(text):
-    return embed_texts([text])[0]
 
 
 def generate_answer(question, evidence):

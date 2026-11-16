@@ -2,11 +2,11 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
-from api.providers import embed_texts
+from api.embeddings import embed_texts
 
 
 class EmbeddingBatchTests(unittest.TestCase):
-    @patch("api.providers.get_embedding_model")
+    @patch("api.embeddings.get_embedding_model")
     def test_sends_batch_to_local_model_and_returns_vectors(self, get_model):
         vectors = [[0.1] * 384, [0.2] * 384]
         model = Mock()
@@ -23,12 +23,12 @@ class EmbeddingBatchTests(unittest.TestCase):
             batch_size=32,
         )
 
-    @patch("api.providers.get_embedding_model")
+    @patch("api.embeddings.get_embedding_model")
     def test_empty_batch_does_not_load_model(self, get_model):
         self.assertEqual(embed_texts([]), [])
         get_model.assert_not_called()
 
-    @patch("api.providers.get_embedding_model")
+    @patch("api.embeddings.get_embedding_model")
     def test_rejects_vectors_with_unexpected_dimensions(self, get_model):
         model = Mock()
         model.embed.return_value = iter(

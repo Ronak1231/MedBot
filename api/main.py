@@ -1,14 +1,12 @@
 import logging
 import re
 from concurrent.futures import ThreadPoolExecutor
-import hmac
 import hashlib
-import os
 
 import psycopg
 import requests
 from dotenv import load_dotenv
-from fastapi import Depends, FastAPI, File, Header, HTTPException, UploadFile
+from fastapi import Depends, FastAPI, Header, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from pgvector import Vector
 from pydantic import BaseModel, Field
@@ -19,13 +17,8 @@ from api.database import (
     save_chat_exchange,
     search_documents,
 )
-from api.ingestion import (
-    MAX_UPLOAD_BYTES,
-    delete_document,
-    index_pdf,
-    list_documents,
-)
-from api.providers import embed_text, generate_answer
+from api.embeddings import embed_text
+from api.providers import generate_answer
 from api.settings import allowed_origins
 from api.sources import search_medlineplus, search_pubmed
 
@@ -127,57 +120,6 @@ def clear_chat_history(session_id: str = Depends(get_chat_session_id)):
     except Exception as error:
         logger.exception("Could not clear chat history")
         raise HTTPException(status_code=503, detail="Chat history could not be cleared.") from error
-
-
-def require_admin(authorization: str | None = Header(default=None)):
-    admin_key = os.getenv("ADMIN_API_KEY", "")
-    if not admin_key:
-        raise HTTPException(status_code=503, detail="Admin access is not configured.")
-    supplied_key = authorization.removeprefix("Bearer ").strip() if authorization else ""
-    if not hmac.compare_digest(supplied_key, admin_key):
-        raise HTTPException(status_code=401, detail="Admin key is invalid.")
-
-
-@app.get("/api/admin/documents", dependencies=[Depends(require_admin)])
-def admin_list_documents():
-    try:
-        return {"documents": list_documents()}
-    except Exception as error:
-        logger.exception("Could not list knowledge-base documents")
-        raise HTTPException(status_code=503, detail="The knowledge base is unavailable.") from error
-
-
-@app.post("/api/admin/documents", dependencies=[Depends(require_admin)])
-def admin_upload_document(file: UploadFile = File(...)):
-    filename = file.filename or ""
-    try:
-        pdf_bytes = file.file.read(MAX_UPLOAD_BYTES + 1)
-        result = index_pdf(filename, pdf_bytes)
-        return result
-    except ValueError as error:
-        raise HTTPException(status_code=422, detail=str(error)) from error
-    except Exception as error:
-        logger.exception("Could not add PDF to knowledge base")
-        raise HTTPException(
-            status_code=503,
-            detail="Could not index this PDF. Check Gemini configuration and Neon connectivity.",
-        ) from error
-    finally:
-        file.file.close()
-
-
-@app.delete("/api/admin/documents", dependencies=[Depends(require_admin)])
-def admin_delete_document(source: str):
-    if not source.strip():
-        raise HTTPException(status_code=422, detail="A valid document source is required.")
-    try:
-        deleted_chunks = delete_document(source)
-    except Exception as error:
-        logger.exception("Could not delete knowledge-base document")
-        raise HTTPException(status_code=503, detail="The knowledge base is unavailable.") from error
-    if deleted_chunks == 0:
-        raise HTTPException(status_code=404, detail="Document not found.")
-    return {"deleted_chunks": deleted_chunks}
 
 
 @app.post("/api/chat", response_model=ChatResponse)
