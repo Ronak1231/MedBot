@@ -1,0 +1,37 @@
+
+# LangChain Core Ecosystem
+langchain
+langchain-community
+langchain-pinecone
+langchain-openai
+langchain-experimental
+langchain_huggingface
+langchain_google_genai
+
+# Embeddings & Transformers for gemini api
+# sentence-transformers
+# huggingface-hub==0.17.3  # Required for compatibility with sentence-transformers
+ctransformers  # For local Llama2 .bin models
+
+# Vector DB
+pinecone-client
+
+# Google Gemini
+google-generativeai
+
+# Web App
+flask
+python-dotenv
+pypdf
+
+# Fix for some internal dependencies
+protobuf
+googleapis-common-protos
+
+# Embeddings & Transformers for llama 2 model 
+sentence-transformers==2.6.1 
+transformers==4.40.2 
+huggingface-hub==0.22.2
+
+# Local source
+-e .

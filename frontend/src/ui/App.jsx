@@ -1,0 +1,300 @@
+import { useEffect, useRef, useState } from "react";
+import {
+  ArrowDown,
+  ArrowUp,
+  BookOpen,
+  Check,
+  Database,
+  ExternalLink,
+  HeartPulse,
+  Menu,
+  Plus,
+  ShieldCheck,
+  Sparkles,
+  Stethoscope,
+  X,
+} from "lucide-react";
+import AdminConsole from "./AdminConsole.jsx";
+
+const API_URL = (import.meta.env.VITE_API_URL || "http://localhost:8000").replace(/\/$/, "");
+const CHAT_SESSION_KEY = "clarity-chat-session";
+const CHAT_SESSION_PATTERN = /^[A-Za-z0-9_-]{43}$/;
+const CHAT_HISTORY_RETENTION_MS = 24 * 60 * 60 * 1000;
+const suggestions = [
+  "What can help with seasonal allergies?",
+  "How does blood pressure work?",
+  "What should I know about vitamin D?",
+];
+
+function createChatSession() {
+  const bytes = crypto.getRandomValues(new Uint8Array(32));
+  return btoa(String.fromCharCode(...bytes))
+    .replace(/\+/g, "-")
+    .replace(/\//g, "_")
+    .replace(/=+$/, "");
+}
+
+function getChatSession() {
+  try {
+    const saved = localStorage.getItem(CHAT_SESSION_KEY);
+    if (saved && CHAT_SESSION_PATTERN.test(saved)) return saved;
+  } catch {
+    return createChatSession();
+  }
+  const session = createChatSession();
+  try {
+    localStorage.setItem(CHAT_SESSION_KEY, session);
+  } catch {
+    return session;
+  }
+  return session;
+}
+
+function saveChatSession(session) {
+  try {
+    localStorage.setItem(CHAT_SESSION_KEY, session);
+  } catch {
+    return false;
+  }
+  return true;
+}
+
+function Message({ message }) {
+  return (
+    <article className={`message-row ${message.role}`}>
+      {message.role === "assistant" && (
+        <div className="message-mark" aria-hidden="true"><HeartPulse size={17} /></div>
+      )}
+      <div className="message-content">
+        <div className="message-bubble">
+          {message.role === "assistant" && <div className="answer-label"><Sparkles size={13} /> Health guide</div>}
+          <p>{message.text}</p>
+        </div>
+        {message.warnings?.map((warning) => (
+          <p className="source-warning" key={warning}>{warning}</p>
+        ))}
+        {message.sources?.length > 0 && (
+          <div className="citations">
+            <div className="citations-title"><BookOpen size={13} /> Sources</div>
+            <div className="citation-list">
+              {message.sources.map((source, index) => (
+                <a
+                  className="citation"
+                  href={source.url || undefined}
+                  key={`${source.source}-${source.title}-${index}`}
+                  rel="noreferrer"
+                  target="_blank"
+                >
+                  <span className="citation-number">{index + 1}</span>
+                  <span><strong>{source.source}</strong><small>{source.title}{source.page ? ` · p. ${source.page}` : ""}</small></span>
+                  {source.url && <ExternalLink size={13} />}
+                </a>
+              ))}
+            </div>
+          </div>
+        )}
+      </div>
+    </article>
+  );
+}
+
+export default function App() {
+  const [messages, setMessages] = useState([]);
+  const [input, setInput] = useState("");
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
+  const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [showScroll, setShowScroll] = useState(false);
+  const [adminOpen, setAdminOpen] = useState(false);
+  const [chatSession, setChatSession] = useState(getChatSession);
+  const feedRef = useRef(null);
+  const inputRef = useRef(null);
+
+  useEffect(() => {
+    let active = true;
+    fetch(`${API_URL}/api/chat/history`, {
+      headers: { "X-Chat-Session": chatSession },
+    })
+      .then(async (response) => {
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.detail || "Could not load chat history.");
+        if (active) setMessages(data.messages || []);
+      })
+      .catch((requestError) => {
+        if (active) setError(requestError.message || "Could not load your recent chat.");
+      });
+    return () => { active = false; };
+  }, [chatSession]);
+
+  useEffect(() => {
+    const feed = feedRef.current;
+    if (feed) feed.scrollTo({ top: feed.scrollHeight, behavior: "smooth" });
+  }, [messages, loading]);
+
+  useEffect(() => {
+    const expireOldMessages = () => {
+      const cutoff = Date.now() - CHAT_HISTORY_RETENTION_MS;
+      setMessages((current) => current.filter(
+        (message) => !message.created_at || Date.parse(message.created_at) > cutoff,
+      ));
+    };
+    const timer = window.setInterval(expireOldMessages, 60_000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  function startNewChat() {
+    const previousSession = chatSession;
+    const nextSession = createChatSession();
+    saveChatSession(nextSession);
+    setChatSession(nextSession);
+    setMessages([]);
+    setInput("");
+    setError("");
+    setSidebarOpen(false);
+    fetch(`${API_URL}/api/chat/history`, {
+      method: "DELETE",
+      headers: { "X-Chat-Session": previousSession },
+    }).then((response) => {
+      if (!response.ok) throw new Error("Chat deletion failed.");
+    }).catch(() => {
+      setError("The previous chat could not be deleted immediately. It will expire within 24 hours.");
+    });
+    inputRef.current?.focus();
+  }
+
+  async function sendMessage(message = input) {
+    const content = message.trim();
+    if (!content || loading) return;
+    setError("");
+    setInput("");
+    setLoading(true);
+    setMessages((current) => [
+      ...current,
+      { role: "user", text: content, created_at: new Date().toISOString() },
+    ]);
+    try {
+      const response = await fetch(`${API_URL}/api/chat`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "X-Chat-Session": chatSession,
+        },
+        body: JSON.stringify({ message: content }),
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.detail || "Something went wrong. Please try again.");
+      setMessages((current) => [
+        ...current,
+        {
+          role: "assistant",
+          text: data.answer,
+          sources: data.sources || [],
+          warnings: data.warnings || [],
+          created_at: new Date().toISOString(),
+        },
+      ]);
+    } catch (requestError) {
+      setError(requestError.message || "Couldn't connect to the assistant. Check your connection and try again.");
+    } finally {
+      setLoading(false);
+      inputRef.current?.focus();
+    }
+  }
+
+  function handleFeedScroll() {
+    const feed = feedRef.current;
+    if (feed) setShowScroll(feed.scrollHeight - feed.scrollTop - feed.clientHeight > 160);
+  }
+
+  if (adminOpen) return <AdminConsole onBack={() => setAdminOpen(false)} />;
+
+  return (
+    <div className="app-shell">
+      <aside className={`sidebar ${sidebarOpen ? "sidebar-open" : ""}`}>
+        <a className="brand" href="#" onClick={(event) => event.preventDefault()} aria-label="Clarity home">
+          <span className="brand-icon"><HeartPulse size={20} /></span>
+          <span>clarity<span className="brand-period">.</span></span>
+        </a>
+        <button className="new-chat" onClick={startNewChat} disabled={loading}><Plus size={17} /> New conversation</button>
+        <div className="sidebar-note">
+          <div className="note-icon"><ShieldCheck size={17} /></div>
+          <div><strong>Information, not diagnosis</strong><p>Get clear answers grounded in trusted medical sources. Don't share identifying details.</p></div>
+        </div>
+        <div className="sidebar-bottom">
+          <span className="sidebar-label">YOUR HEALTH COMPANION</span>
+          <div className="privacy-chip"><span className="privacy-dot" /> Chat history kept for 24 hours</div>
+          <p className="sidebar-disclaimer">Messages are saved in Neon for up to 24 hours and sent to AI and search providers. Don't share identifying health details. For personal care, talk with a qualified health professional.</p>
+        </div>
+        <button className="sidebar-close" onClick={() => setSidebarOpen(false)} aria-label="Close menu"><X size={19} /></button>
+      </aside>
+      {sidebarOpen && <button className="scrim" onClick={() => setSidebarOpen(false)} aria-label="Close navigation" />}
+
+      <main className="main-panel">
+        <header className="topbar">
+          <button className="icon-button mobile-menu" onClick={() => setSidebarOpen(true)} aria-label="Open menu"><Menu size={19} /></button>
+          <div className="topbar-context"><span className="context-dot" /> A calmer way to understand your health</div>
+          <div className="topbar-actions">
+            <button className="admin-open-button" onClick={() => setAdminOpen(true)}><Database size={15} /> Knowledge base</button>
+            <div className="secure-label"><ShieldCheck size={15} /> 24-hour history</div>
+          </div>
+        </header>
+
+        <section className="chat-area" aria-label="Health assistant conversation">
+          <div className={`conversation ${messages.length ? "conversation-active" : ""}`} ref={feedRef} onScroll={handleFeedScroll}>
+            {messages.length === 0 ? (
+              <div className="welcome">
+                <div className="welcome-orb"><div className="orb-ring" /><HeartPulse size={30} strokeWidth={1.6} /></div>
+                <div className="eyebrow"><span /> YOUR PERSONAL HEALTH GUIDE</div>
+                <h1>Health questions,<br /><em>meet clear answers.</em></h1>
+                <p className="welcome-copy">A thoughtful starting point for understanding health topics, backed by trusted medical sources.</p>
+                <div className="suggestion-label">TRY ASKING</div>
+                <div className="suggestions">
+                  {suggestions.map((suggestion, index) => (
+                    <button className="suggestion-card" key={suggestion} onClick={() => sendMessage(suggestion)} disabled={loading}>
+                      <span className={`suggestion-icon suggestion-${index}`}><Stethoscope size={16} /></span>
+                      <span>{suggestion}</span><ArrowUp size={15} className="suggestion-arrow" />
+                    </button>
+                  ))}
+                </div>
+                <div className="trust-line"><Check size={14} /> Answers link to their sources</div>
+              </div>
+            ) : (
+              <div className="message-list">
+                {messages.map((message, index) => <Message key={`${index}-${message.role}`} message={message} />)}
+                {loading && (
+                  <div className="message-row assistant">
+                    <div className="message-mark"><HeartPulse size={17} /></div>
+                    <div className="typing-bubble" aria-label="Finding an answer"><span /><span /><span /></div>
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+          {showScroll && <button className="scroll-bottom" onClick={() => feedRef.current?.scrollTo({ top: feedRef.current.scrollHeight, behavior: "smooth" })} aria-label="Scroll to latest message"><ArrowDown size={16} /></button>}
+        </section>
+
+        <footer className="composer-wrap">
+          <div className="composer-inner">
+            {error && <div className="error-banner" role="alert">{error}<button onClick={() => setError("")} aria-label="Dismiss error"><X size={14} /></button></div>}
+            <form className="composer" onSubmit={(event) => { event.preventDefault(); sendMessage(); }}>
+              <input
+                aria-label="Ask a health question"
+                autoComplete="off"
+                maxLength={2000}
+                onChange={(event) => setInput(event.target.value)}
+                placeholder="Ask a health question..."
+                ref={inputRef}
+                value={input}
+              />
+              <span className="input-count">{input.length > 1800 ? `${input.length}/2000` : ""}</span>
+              <button className="send-button" aria-label="Send message" disabled={!input.trim() || loading} type="submit">
+                <ArrowUp size={18} />
+              </button>
+            </form>
+            <div className="footer-meta"><span><ShieldCheck size={13} /> History expires after 24 hours</span><span>Not a substitute for medical advice</span></div>
+          </div>
+        </footer>
+      </main>
+    </div>
+  );
+}
