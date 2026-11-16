@@ -3,7 +3,7 @@ import os
 
 VECTOR_DIMENSION = 768
 GEMINI_EMBEDDING_MODEL = "gemini-embedding-001"
-DEFAULT_GEMINI_MODEL = "gemini-2.5-flash"
+DEFAULT_GEMINI_MODEL = "gemini-3.8-flash"
 
 
 def allowed_origins():

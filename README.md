@@ -81,7 +81,7 @@ The free plans and AI quotas can change and may include usage limits, cold start
 
 1. Create a Gemini API key for the model. Create a long, random admin key (for example, generate one locally with Python: `python -c "import secrets; print(secrets.token_urlsafe(32))"`).
 2. In Render, create a Web Service from this repository at the **repository root**; `render.yaml` supplies the build/start commands.
-3. In the Render service's environment, set `GEMINI_API_KEY`, `DATABASE_URL`, and `ADMIN_API_KEY`. `GEMINI_MODEL` defaults to `gemini-2.5-flash`. For the first deploy, set `FRONTEND_ORIGINS` to `http://localhost:5173` for local testing.
+3. In the Render service's environment, set `GEMINI_API_KEY`, `DATABASE_URL`, and `ADMIN_API_KEY`. `GEMINI_MODEL` defaults to `gemini-3.8-flash`. For the first deploy, set `FRONTEND_ORIGINS` to `http://localhost:5173` for local testing.
 4. Deploy. Confirm `https://<your-render-service>.onrender.com/health` returns `{"status":"ok"}`.
 
 ### 3. Vercel frontend
