@@ -7,6 +7,7 @@ import os
 
 import psycopg
 import requests
+from google.genai import errors
 from dotenv import load_dotenv
 from fastapi import Depends, FastAPI, File, Header, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
@@ -156,6 +157,17 @@ def admin_upload_document(file: UploadFile = File(...)):
         return result
     except ValueError as error:
         raise HTTPException(status_code=422, detail=str(error)) from error
+    except errors.ClientError as error:
+        logger.exception("Could not add PDF to knowledge base")
+        if error.code == 429:
+            raise HTTPException(
+                status_code=429,
+                detail="Gemini embedding quota is temporarily exhausted. Wait for the retry window, then try the upload again.",
+            ) from error
+        raise HTTPException(
+            status_code=503,
+            detail="Could not index this PDF. Check Gemini configuration and Neon connectivity.",
+        ) from error
     except Exception as error:
         logger.exception("Could not add PDF to knowledge base")
         raise HTTPException(
@@ -204,6 +216,14 @@ def chat(
 
     try:
         query_embedding = embed_text(question, "RETRIEVAL_QUERY")
+    except errors.ClientError as error:
+        logger.exception("Could not create query embedding")
+        if error.code == 429:
+            raise HTTPException(
+                status_code=429,
+                detail="Gemini embedding quota is temporarily exhausted. Wait for the retry window, then try again.",
+            ) from error
+        raise HTTPException(status_code=503, detail="The AI service is temporarily unavailable.") from error
     except Exception as error:
         logger.exception("Could not create query embedding")
         raise HTTPException(status_code=503, detail="The AI service is temporarily unavailable.") from error

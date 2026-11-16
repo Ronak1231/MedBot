@@ -3,6 +3,7 @@ import unittest
 from unittest.mock import patch
 
 from fastapi.testclient import TestClient
+from google.genai.errors import ClientError
 
 from api.main import app
 
@@ -69,6 +70,21 @@ class AdminApiTests(unittest.TestCase):
 
         self.assertEqual(response.status_code, 422)
         self.assertEqual(response.json()["detail"], "Scanned PDFs need OCR.")
+
+    def test_embedding_quota_error_returns_retry_guidance(self):
+        quota_error = ClientError(
+            429,
+            {"error": {"status": "RESOURCE_EXHAUSTED", "message": "quota exceeded"}},
+        )
+        with patch("api.main.index_pdf", side_effect=quota_error):
+            response = self.client.post(
+                "/api/admin/documents",
+                headers={"Authorization": "Bearer test-admin-secret"},
+                files={"file": ("guide.pdf", b"%PDF-1.7 sample", "application/pdf")},
+            )
+
+        self.assertEqual(response.status_code, 429)
+        self.assertIn("retry window", response.json()["detail"])
 
 
 if __name__ == "__main__":
