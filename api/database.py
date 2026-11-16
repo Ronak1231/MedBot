@@ -19,6 +19,38 @@ def connect():
     return connection
 
 
+def _ensure_embedding_dimension(cursor):
+    cursor.execute(
+        """
+        SELECT format_type(attribute.atttypid, attribute.atttypmod)
+        FROM pg_attribute AS attribute
+        WHERE attribute.attrelid = 'medical_documents'::regclass
+          AND attribute.attname = 'embedding'
+          AND NOT attribute.attisdropped
+        """
+    )
+    row = cursor.fetchone()
+    expected_type = f"vector({VECTOR_DIMENSION})"
+    if not row or row[0] == expected_type:
+        return
+
+    cursor.execute("SELECT EXISTS (SELECT 1 FROM medical_documents LIMIT 1)")
+    if cursor.fetchone()[0]:
+        raise RuntimeError(
+            "The knowledge base contains embeddings from a different model. "
+            "Delete its indexed documents and upload them again to change models."
+        )
+
+    cursor.execute("DROP INDEX IF EXISTS medical_documents_embedding_idx")
+    cursor.execute(
+        f"""
+        ALTER TABLE medical_documents
+        ALTER COLUMN embedding TYPE vector({VECTOR_DIMENSION})
+        USING embedding::vector({VECTOR_DIMENSION})
+        """
+    )
+
+
 def ensure_schema(connection):
     with connection.cursor() as cursor:
         cursor.execute(
@@ -36,6 +68,7 @@ def ensure_schema(connection):
             )
             """
         )
+        _ensure_embedding_dimension(cursor)
         cursor.execute(
             """
             CREATE INDEX IF NOT EXISTS medical_documents_embedding_idx

@@ -14,7 +14,7 @@ An educational health-information chatbot built around cited retrieval, not a me
 
 ```text
 Vercel React app ── HTTPS /api/chat ──> Render FastAPI
-                                             ├── Gemini embeddings + response generation
+                                             ├── Local FastEmbed embeddings + Gemini response generation
                                              ├── Neon Postgres / pgvector (Data/*.pdf)
                                              ├── Neon Postgres / chat_messages (24-hour history)
                                              ├── PubMed E-utilities
@@ -26,7 +26,7 @@ The old Flask/Pinecone examples remain in the repository as legacy experiments. 
 
 ## Run locally
 
-Requirements: Python 3.11+, Node.js 20+, a Gemini API key, and a Neon Postgres database with pgvector available.
+Requirements: Python 3.11+, Node.js 20+, a Gemini API key, and a Neon Postgres database with pgvector available. The local embedding model downloads the first time it is used; first startup or first chat can take longer.
 
 1. Create a Neon project and copy its connection string (use SSL). Create a `.env` from `.env.example` and set `GEMINI_API_KEY`, `DATABASE_URL`, and a long random `ADMIN_API_KEY`. Keep `.env` private.
 2. From the project root:
@@ -62,11 +62,13 @@ Do not use this feature for patient records or sensitive medical information. An
 
 ## Knowledge-base admin console
 
-The chat's **Knowledge base** button opens a separate admin screen. Enter the `ADMIN_API_KEY` configured for the API, select a PDF, and choose **Upload & index**. The protected admin API extracts the PDF text, splits it into chunks, generates Gemini embeddings, and saves the chunks and vectors in Neon. The original uploaded PDF is discarded; Render's temporary filesystem is not used as storage. The admin screen can list indexed files and remove a file's chunks from Neon.
+The chat's **Knowledge base** button opens a separate admin screen. Enter the `ADMIN_API_KEY` configured for the API, select a PDF, and choose **Upload & index**. The protected admin API extracts the PDF text, splits it into chunks, generates local embeddings, and saves the chunks and vectors in Neon. Chat questions use the same local model for retrieval; Gemini is used only to generate the answer. The original uploaded PDF is discarded; Render's temporary filesystem is not used as storage. The admin screen can list indexed files and remove a file's chunks from Neon.
 
-Uploads currently support non-encrypted, text-selectable PDFs up to 20 MB, 1,000 pages, and 5,000 extracted text chunks. Scanned PDFs require OCR beforehand. Re-uploading the exact same file skips already-indexed chunks. The API paces embedding requests and retries once when Google provides a retry delay; large PDFs can take a few minutes. Gemini quotas are shared by all uses of the same Google project. If the limit is still reached, the admin screen shows a retry-window message; wait before uploading again. `ADMIN_API_KEY` must be a long, unique secret. Admin access is shared-secret access, not individual accounts: only give it to trusted administrators, don't place it in frontend environment variables or screenshots, and rotate it in Render if it's exposed. The key stays in the admin tab's memory and is sent only to the API. This admin tool is for a demo knowledge base, not patient records or PHI.
+Uploads currently support non-encrypted, text-selectable PDFs up to 20 MB, 1,000 pages, and 5,000 extracted text chunks. Scanned PDFs require OCR beforehand. Re-uploading the exact same file skips already-indexed chunks. Local embedding avoids Gemini embedding request quotas, though indexing uses Render CPU and can take a few minutes for large PDFs. `ADMIN_API_KEY` must be a long, unique secret. Admin access is shared-secret access, not individual accounts: only give it to trusted administrators, don't place it in frontend environment variables or screenshots, and rotate it in Render if it's exposed. The key stays in the admin tab's memory and is sent only to the API. This admin tool is for a demo knowledge base, not patient records or PHI.
 
-Embeddings and extracted text live in **Neon Postgres** (the `medical_documents` table with 768-dimensional pgvector embeddings). Render runs the API; Vercel serves the UI. Neither is the knowledge-base storage.
+Embeddings and extracted text live in **Neon Postgres** (the `medical_documents` table with 384-dimensional pgvector embeddings from `BAAI/bge-small-en-v1.5`). Render runs the API and performs embedding inference; Vercel serves the UI. Neither is the knowledge-base storage.
+
+If the database already contains 768-dimensional Gemini embeddings, delete the old indexed PDFs and re-upload them after deploying this change. The API automatically changes an empty table to the new dimension, but deliberately refuses to discard existing vectors.
 
 ## Free deployment guide
 

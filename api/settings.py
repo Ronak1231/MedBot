@@ -1,8 +1,8 @@
 import os
 
 
-VECTOR_DIMENSION = 768
-GEMINI_EMBEDDING_MODEL = "gemini-embedding-001"
+VECTOR_DIMENSION = 384
+LOCAL_EMBEDDING_MODEL = "BAAI/bge-small-en-v1.5"
 DEFAULT_GEMINI_MODEL = "gemini-3.8-flash"
 
 

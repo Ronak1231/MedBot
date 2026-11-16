@@ -109,10 +109,7 @@ def index_pdf(filename, pdf_bytes, source_identifier=None):
         pending = [chunk for chunk in chunks if chunk["chunk_hash"] not in existing_hashes]
         for offset in range(0, len(pending), EMBED_BATCH_SIZE):
             batch = pending[offset:offset + EMBED_BATCH_SIZE]
-            embeddings = embed_texts(
-                [chunk["content"] for chunk in batch],
-                "RETRIEVAL_DOCUMENT",
-            )
+            embeddings = embed_texts([chunk["content"] for chunk in batch])
             with connection.cursor() as cursor:
                 cursor.executemany(
                     """

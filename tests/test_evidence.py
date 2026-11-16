@@ -23,7 +23,7 @@ class EvidenceDeduplicationTests(unittest.TestCase):
 
     def test_chat_returns_cited_sources(self):
         with (
-            patch("api.main.embed_text", return_value=[0.0] * 768),
+            patch("api.main.embed_text", return_value=[0.0] * 384),
             patch(
                 "api.main.search_documents",
                 return_value=[

@@ -1,7 +1,7 @@
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
-from api.database import cleanup_expired_chat_messages
+from api.database import _ensure_embedding_dimension, cleanup_expired_chat_messages
 
 
 class ChatHistoryRetentionTests(unittest.TestCase):
@@ -19,6 +19,29 @@ class ChatHistoryRetentionTests(unittest.TestCase):
             "DELETE FROM chat_messages WHERE created_at <= NOW() - INTERVAL '24 hours'",
             statements,
         )
+
+
+class EmbeddingDimensionMigrationTests(unittest.TestCase):
+    def test_empty_legacy_table_migrates_to_local_model_dimension(self):
+        cursor = Mock()
+        cursor.fetchone.side_effect = [("vector(768)",), (False,)]
+
+        _ensure_embedding_dimension(cursor)
+
+        statements = [call.args[0] for call in cursor.execute.call_args_list]
+        self.assertTrue(any("DROP INDEX" in statement for statement in statements))
+        self.assertTrue(any("vector(384)" in statement for statement in statements))
+
+    def test_existing_vectors_are_not_silently_discarded(self):
+        cursor = Mock()
+        cursor.fetchone.side_effect = [("vector(768)",), (True,)]
+
+        with self.assertRaisesRegex(RuntimeError, "different model"):
+            _ensure_embedding_dimension(cursor)
+
+        statements = [call.args[0] for call in cursor.execute.call_args_list]
+        self.assertFalse(any("DELETE" in statement for statement in statements))
+        self.assertFalse(any("ALTER TABLE" in statement for statement in statements))
 
 
 if __name__ == "__main__":
