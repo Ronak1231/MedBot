@@ -8,7 +8,7 @@ An educational health-information chatbot built around cited retrieval, not a me
 - **Cited answers:** retrieved references are returned beside the answer, including links to PubMed/MedlinePlus and page numbers for the book.
 - **Modern UI:** responsive React/Vite chat with animated states, source cards, suggested questions, keyboard-friendly controls, and reduced-motion support. The chat waits for a sleeping Render API to wake, shows elapsed time while waiting, and displays actionable API errors without exposing credentials. The uploaded document provided UI/animation project references, not a screen mockup.
 - **Separate deployments:** React is deployed on Vercel; the FastAPI service and ingestion job use Render; Neon stores the PDF chunks and embeddings.
-- **24-hour chat history:** the current browser's anonymous session history is saved in Neon, restored on reload, and expires after 24 hours. An hourly GitHub Actions job physically deletes expired rows; expired messages are also deleted during history/chat requests.
+- **24-hour chat history:** anonymous conversations are saved, restored on reload, and listed in the sidebar for the current browser. **New conversation** starts a separate chat without deleting earlier ones. Conversations expire after 24 hours. An hourly GitHub Actions job physically deletes expired rows; expired messages are also deleted during history/chat requests.
 
 ## Architecture
 
@@ -54,7 +54,7 @@ Requirements: Python 3.11+, Node.js 20+, a Gemini API key, and a Neon Postgres d
 
 ## Chat history and retention
 
-Chat messages, assistant replies, cited sources, and warnings are stored in Neon Postgres in the separate `chat_messages` table. Browser sessions are anonymous: a random per-browser token is kept in local storage, while only its SHA-256 hash is saved in Neon. There are no user accounts, so history belongs to that browser. **New conversation** clears the current session from Neon and starts a fresh one.
+Chat messages, assistant replies, cited sources, and warnings are stored in Neon Postgres in the separate `chat_messages` table. Browser sessions are anonymous: a random per-browser token is kept in local storage, while only its SHA-256 hash is saved in Neon. There are no user accounts, so history belongs to that browser. The sidebar lists recent conversations saved in that browser; selecting one restores its messages. **New conversation** starts a separate session and keeps earlier conversations available until they expire.
 
 History queries immediately exclude messages older than 24 hours, and API requests delete expired rows as they run. The `.github/workflows/cleanup-chat-history.yml` workflow also physically purges expired messages hourly. GitHub scheduled workflows can be delayed; therefore a row may remain in the database briefly after its 24-hour visibility window. To enable the scheduled cleanup, push the workflow to the repository's default branch and add a repository Actions secret named `DATABASE_URL` with the Neon connection string. You can manually run the workflow from GitHub Actions. If you skip this setup, expired messages are still hidden after 24 hours and removed the next time the API handles history or chat.
 

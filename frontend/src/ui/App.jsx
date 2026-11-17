@@ -7,6 +7,7 @@ import {
   Check,
   ExternalLink,
   HeartPulse,
+  MessageSquare,
   Menu,
   Plus,
   ShieldCheck,
@@ -17,6 +18,7 @@ import {
 
 const API_URL = (import.meta.env.VITE_API_URL || "http://localhost:8000").replace(/\/$/, "");
 const CHAT_SESSION_KEY = "clarity-chat-session";
+const CHAT_SESSIONS_KEY = "clarity-recent-chat-sessions";
 const CHAT_SESSION_PATTERN = /^[A-Za-z0-9_-]{43}$/;
 const CHAT_HISTORY_RETENTION_MS = 24 * 60 * 60 * 1000;
 const API_WAKE_TIMEOUT_MS = 3 * 60 * 1000;
@@ -57,6 +59,49 @@ function saveChatSession(session) {
     return false;
   }
   return true;
+}
+
+function getRecentChatSessions() {
+  try {
+    const stored = JSON.parse(localStorage.getItem(CHAT_SESSIONS_KEY) || "[]");
+    const cutoff = Date.now() - CHAT_HISTORY_RETENTION_MS;
+    if (!Array.isArray(stored)) return [];
+    return stored
+      .filter((chat) => (
+        chat
+        && CHAT_SESSION_PATTERN.test(chat.sessionId)
+        && typeof chat.title === "string"
+        && Date.parse(chat.updatedAt) > cutoff
+      ))
+      .sort((left, right) => Date.parse(right.updatedAt) - Date.parse(left.updatedAt));
+  } catch {
+    return [];
+  }
+}
+
+function saveRecentChatSessions(sessions) {
+  try {
+    localStorage.setItem(CHAT_SESSIONS_KEY, JSON.stringify(sessions));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function updateRecentChatSessions(sessions, sessionId, messages) {
+  const firstUserMessage = messages.find((message) => message.role === "user");
+  if (!firstUserMessage?.text) return sessions;
+
+  const latestMessage = messages[messages.length - 1];
+  const text = firstUserMessage.text.trim().replace(/\s+/g, " ");
+  const title = text.length > 48 ? `${text.slice(0, 47)}…` : text;
+  const updatedAt = latestMessage?.created_at || new Date().toISOString();
+  return [
+    { sessionId, title, updatedAt },
+    ...sessions.filter((chat) => chat.sessionId !== sessionId),
+  ]
+    .filter((chat) => Date.parse(chat.updatedAt) > Date.now() - CHAT_HISTORY_RETENTION_MS)
+    .sort((left, right) => Date.parse(right.updatedAt) - Date.parse(left.updatedAt));
 }
 
 function formatElapsedTime(totalSeconds) {
@@ -139,13 +184,19 @@ export default function App() {
   const [loadingElapsedSeconds, setLoadingElapsedSeconds] = useState(0);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [showScroll, setShowScroll] = useState(false);
+  const [recentChats, setRecentChats] = useState(getRecentChatSessions);
   const [chatSession, setChatSession] = useState(getChatSession);
   const feedRef = useRef(null);
   const inputRef = useRef(null);
   const hasLocalMessagesRef = useRef(false);
 
   useEffect(() => {
+    saveRecentChatSessions(recentChats);
+  }, [recentChats]);
+
+  useEffect(() => {
     let active = true;
+    hasLocalMessagesRef.current = false;
     fetch(`${API_URL}/api/chat/history`, {
       headers: { "X-Chat-Session": chatSession },
     })
@@ -159,7 +210,11 @@ export default function App() {
           throw new Error(data.detail || "Could not load chat history.");
         }
         if (active && !hasLocalMessagesRef.current) {
-          setMessages(data.messages || []);
+          const history = data.messages || [];
+          setMessages(history);
+          if (history.length) {
+            setRecentChats((current) => updateRecentChatSessions(current, chatSession, history));
+          }
           setIsWakingApi(false);
         }
       })
@@ -194,13 +249,13 @@ export default function App() {
       setMessages((current) => current.filter(
         (message) => !message.created_at || Date.parse(message.created_at) > cutoff,
       ));
+      setRecentChats((current) => current.filter((chat) => Date.parse(chat.updatedAt) > cutoff));
     };
     const timer = window.setInterval(expireOldMessages, 60_000);
     return () => window.clearInterval(timer);
   }, []);
 
   function startNewChat() {
-    const previousSession = chatSession;
     const nextSession = createChatSession();
     saveChatSession(nextSession);
     setChatSession(nextSession);
@@ -210,14 +265,21 @@ export default function App() {
     setError("");
     setIsWakingApi(false);
     setSidebarOpen(false);
-    fetch(`${API_URL}/api/chat/history`, {
-      method: "DELETE",
-      headers: { "X-Chat-Session": previousSession },
-    }).then((response) => {
-      if (!response.ok) throw new Error("Chat deletion failed.");
-    }).catch(() => {
-      setError("The previous chat could not be deleted immediately. It will expire within 24 hours.");
-    });
+    inputRef.current?.focus();
+  }
+
+  function openRecentChat(sessionId) {
+    if (sessionId === chatSession) {
+      setSidebarOpen(false);
+      return;
+    }
+    setChatSession(sessionId);
+    setMessages([]);
+    hasLocalMessagesRef.current = false;
+    setInput("");
+    setError("");
+    setIsWakingApi(false);
+    setSidebarOpen(false);
     inputRef.current?.focus();
   }
 
@@ -231,10 +293,9 @@ export default function App() {
     setLoadingElapsedSeconds(0);
     setIsWakingApi(true);
     hasLocalMessagesRef.current = true;
-    setMessages((current) => [
-      ...current,
-      { role: "user", text: content, created_at: new Date().toISOString() },
-    ]);
+    const userMessage = { role: "user", text: content, created_at: new Date().toISOString() };
+    const submittedMessages = [...messages, userMessage];
+    setMessages(submittedMessages);
     try {
       await waitForApiReady(() => setIsWakingApi(true));
       setIsWakingApi(false);
@@ -254,16 +315,19 @@ export default function App() {
         );
       }
       if (!data.answer) throw new Error("The assistant returned an empty answer. Please try again.");
-      setMessages((current) => [
-        ...current,
-        {
-          role: "assistant",
-          text: data.answer,
-          sources: data.sources || [],
-          warnings: data.warnings || [],
-          created_at: new Date().toISOString(),
-        },
-      ]);
+      const assistantMessage = {
+        role: "assistant",
+        text: data.answer,
+        sources: data.sources || [],
+        warnings: data.warnings || [],
+        created_at: new Date().toISOString(),
+      };
+      setMessages((current) => [...current, assistantMessage]);
+      setRecentChats((current) => updateRecentChatSessions(
+        current,
+        chatSession,
+        [...submittedMessages, assistantMessage],
+      ));
     } catch (requestError) {
       setError(requestError.message || "Couldn't connect to the assistant. Check your connection and try again.");
     } finally {
@@ -291,6 +355,27 @@ export default function App() {
           <div className="note-icon"><ShieldCheck size={17} /></div>
           <div><strong>Information, not diagnosis</strong><p>Get clear answers grounded in trusted medical sources. Don't share identifying details.</p></div>
         </div>
+        <section className="sidebar-history" aria-label="Recent conversations">
+          <div className="sidebar-history-heading"><MessageSquare size={13} /> RECENT CONVERSATIONS</div>
+          {recentChats.length ? (
+            <div className="sidebar-history-list">
+              {recentChats.map((chat) => (
+                <button
+                  className={`sidebar-history-item ${chat.sessionId === chatSession ? "sidebar-history-item-active" : ""}`}
+                  key={chat.sessionId}
+                  onClick={() => openRecentChat(chat.sessionId)}
+                  title={chat.title}
+                  type="button"
+                >
+                  <MessageSquare size={13} />
+                  <span>{chat.title}</span>
+                </button>
+              ))}
+            </div>
+          ) : (
+            <p className="sidebar-history-empty">Recent conversations will appear here for 24 hours.</p>
+          )}
+        </section>
         <div className="sidebar-bottom">
           <span className="sidebar-label">YOUR HEALTH COMPANION</span>
           <div className="privacy-chip"><span className="privacy-dot" /> Chat history kept for 24 hours</div>
