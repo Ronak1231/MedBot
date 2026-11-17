@@ -60,6 +60,7 @@ class ChatResponse(BaseModel):
 
 
 CHAT_SESSION_PATTERN = re.compile(r"^[A-Za-z0-9_-]{43}$")
+DIRECT_ANSWER_SIMILARITY_THRESHOLD = 0.82
 
 
 EMERGENCY_PATTERN = re.compile(
@@ -96,6 +97,18 @@ def deduplicate_evidence(evidence):
         positions[key] = len(unique)
         unique.append(item.copy())
     return unique
+
+
+def direct_document_answer(item):
+    content = " ".join(item["content"].split())
+    excerpt = re.split(r"(?<=[.!?])\s+", content, maxsplit=1)[0]
+    if len(excerpt) > 280:
+        excerpt = f"{excerpt[:277].rsplit(' ', 1)[0]}..."
+    return (
+        "A relevant excerpt from the uploaded library:\n\n"
+        f"{excerpt}\n\n"
+        "This excerpt is general information, not a diagnosis."
+    )
 
 
 @app.get("/health")
@@ -151,15 +164,42 @@ def chat(
         raise HTTPException(status_code=503, detail="The AI service is temporarily unavailable.") from error
 
     evidence = []
+    document_evidence = []
     warnings = []
     try:
-        evidence.extend(search_documents(Vector(query_embedding)))
+        document_evidence = search_documents(Vector(query_embedding))
+        evidence.extend(document_evidence)
     except (RuntimeError, psycopg.Error) as error:
         logger.warning("Neon document search unavailable: %s", error)
         warnings.append("The uploaded medical-book library is temporarily unavailable.")
     except Exception as error:
         logger.exception("Unexpected error while searching Neon")
         raise HTTPException(status_code=503, detail="The document search service failed.") from error
+
+    best_document_match = max(
+        document_evidence,
+        key=lambda item: float(item.get("similarity") or 0),
+        default=None,
+    )
+    if (
+        best_document_match
+        and float(best_document_match.get("similarity") or 0) >= DIRECT_ANSWER_SIMILARITY_THRESHOLD
+    ):
+        source = Source(
+            title=best_document_match["title"],
+            source=best_document_match["source"],
+            url=best_document_match.get("url"),
+            page=best_document_match.get("page"),
+        )
+        answer = direct_document_answer(best_document_match)
+        persist_chat_exchange(
+            session_id,
+            question,
+            answer,
+            [source.model_dump()],
+            warnings,
+        )
+        return ChatResponse(answer=answer, sources=[source], warnings=warnings)
 
     searches = {
         "PubMed": search_pubmed,

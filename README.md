@@ -118,7 +118,7 @@ Additional authorized PDFs can be added later with the local uploader. Do not en
 
 ## API
 
-`POST /api/chat` stores successful exchanges and requires the frontend's `X-Chat-Session` header. The React app creates and manages this opaque per-browser token. `GET /api/chat/history` restores that session's unexpired messages; `DELETE /api/chat/history` clears them.
+`POST /api/chat` stores successful exchanges and requires the frontend's `X-Chat-Session` header. The React app creates and manages this opaque per-browser token. A high-confidence match from the uploaded Neon library (cosine similarity of at least 0.82) returns a short cited passage directly, without calling Gemini or external search; weaker matches use the usual Gemini answer path. `GET /api/chat/history` restores that session's unexpired messages; `DELETE /api/chat/history` clears them.
 
 ```json
 {"message":"What can help with seasonal allergies?"}

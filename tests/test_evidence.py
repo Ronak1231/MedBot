@@ -32,6 +32,7 @@ class EvidenceDeduplicationTests(unittest.TestCase):
                         "title": "Medical book",
                         "page": 8,
                         "content": "Evidence from the uploaded book.",
+                        "similarity": 0.7,
                     }
                 ],
             ),
@@ -67,6 +68,41 @@ class EvidenceDeduplicationTests(unittest.TestCase):
             save_chat_exchange.call_args.args[0],
             hashlib.sha256(("a" * 43).encode("ascii")).hexdigest(),
         )
+
+    def test_chat_answers_from_high_confidence_neon_match_without_external_apis(self):
+        with (
+            patch("api.main.embed_text", return_value=[0.0] * 384),
+            patch(
+                "api.main.search_documents",
+                return_value=[
+                    {
+                        "source": "Medical_book.pdf",
+                        "title": "Medical book",
+                        "page": 8,
+                        "content": "A hernia is a bulge caused by tissue pushing through a weakened area.",
+                        "similarity": 0.91,
+                    }
+                ],
+            ),
+            patch("api.main.search_pubmed") as search_pubmed,
+            patch("api.main.search_medlineplus") as search_medlineplus,
+            patch("api.main.generate_answer") as generate_answer,
+            patch("api.main.save_chat_exchange") as save_chat_exchange,
+        ):
+            response = TestClient(app).post(
+                "/api/chat",
+                headers={"X-Chat-Session": "b" * 43},
+                json={"message": "What is a hernia?"},
+            )
+
+        self.assertEqual(response.status_code, 200)
+        body = response.json()
+        self.assertIn("A hernia is a bulge", body["answer"])
+        self.assertEqual(body["sources"][0]["page"], 8)
+        search_pubmed.assert_not_called()
+        search_medlineplus.assert_not_called()
+        generate_answer.assert_not_called()
+        save_chat_exchange.assert_called_once()
 
     def test_chat_requires_a_valid_browser_session(self):
         response = TestClient(app).post("/api/chat", json={"message": "A general question"})
