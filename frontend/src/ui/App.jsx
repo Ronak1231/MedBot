@@ -119,7 +119,8 @@ async function waitForApiReady(onWaiting) {
     try {
       response = await fetch(`${API_URL}/health`, { signal: controller.signal });
     } catch {
-      // A sleeping service or slow network can fail until the API wakes up.
+      // If the probe is blocked by the browser, try the actual chat request instead.
+      return;
     } finally {
       window.clearTimeout(timeout);
     }
