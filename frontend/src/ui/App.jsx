@@ -145,7 +145,7 @@ function Message({ message }) {
       <div className="message-content">
         <div className="message-bubble">
           {message.role === "assistant" && <div className="answer-label"><Sparkles size={13} /> Health guide</div>}
-          <p>{message.text}</p>
+          {message.role === "assistant" ? <FormattedText text={message.text} /> : <p>{message.text}</p>}
         </div>
         {message.warnings?.map((warning) => (
           <p className="source-warning" key={warning}>{warning}</p>
@@ -172,6 +172,71 @@ function Message({ message }) {
         )}
       </div>
     </article>
+  );
+}
+
+function formatInlineText(text) {
+  const parts = [];
+  const emphasisPattern = /\*\*(.+?)\*\*|\*([^*\n]+?)\*/g;
+  let lastIndex = 0;
+  let match;
+
+  while ((match = emphasisPattern.exec(text)) !== null) {
+    if (match.index > lastIndex) parts.push(text.slice(lastIndex, match.index));
+    parts.push(<strong key={`emphasis-${match.index}`}>{match[1] ?? match[2]}</strong>);
+    lastIndex = emphasisPattern.lastIndex;
+  }
+
+  if (lastIndex < text.length) parts.push(text.slice(lastIndex));
+  return parts;
+}
+
+function FormattedText({ text }) {
+  const blocks = [];
+  const paragraphs = [];
+  let listItems = [];
+
+  const flushParagraph = () => {
+    if (paragraphs.length) {
+      blocks.push({ type: "paragraph", text: paragraphs.join("\n") });
+      paragraphs.length = 0;
+    }
+  };
+  const flushList = () => {
+    if (listItems.length) {
+      blocks.push({ type: "list", items: listItems });
+      listItems = [];
+    }
+  };
+
+  for (const line of String(text ?? "").split(/\r?\n/)) {
+    const bullet = line.match(/^\s*[*+-]\s+(.+)$/);
+    if (bullet) {
+      flushParagraph();
+      listItems.push(bullet[1].trim());
+    } else if (!line.trim()) {
+      flushParagraph();
+      flushList();
+    } else {
+      flushList();
+      paragraphs.push(line);
+    }
+  }
+  flushParagraph();
+  flushList();
+
+  return (
+    <div className="formatted-message">
+      {blocks.map((block, index) => block.type === "list" ? (
+        <ul key={`list-${index}`}>
+          {block.items.map((item, itemIndex) => (
+            <li key={`item-${itemIndex}`}>{formatInlineText(item)}</li>
+          ))}
+        </ul>
+      ) : (
+        <p key={`paragraph-${index}`}>{formatInlineText(block.text)}</p>
+      ))}
+    </div>
   );
 }
 
