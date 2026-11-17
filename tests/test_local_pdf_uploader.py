@@ -4,10 +4,15 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from scripts.local_pdf_uploader import upload_pdf_to_neon
+from scripts.local_pdf_uploader import format_elapsed, upload_pdf_to_neon
 
 
 class LocalPdfUploaderTests(unittest.TestCase):
+    def test_formats_elapsed_time_with_minutes_and_hours(self):
+        self.assertEqual(format_elapsed(9), "00:09")
+        self.assertEqual(format_elapsed(3661), "01:01:01")
+        self.assertEqual(format_elapsed(-1), "00:00")
+
     def test_reads_pdf_and_indexes_directly_with_neon_connection(self):
         with tempfile.TemporaryDirectory() as directory:
             pdf_path = Path(directory) / "guide.pdf"
