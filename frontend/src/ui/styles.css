@@ -1369,14 +1369,21 @@ h1 em {
   }
 }
 
-@media (max-width: 768px) {
+/* ==========================================================================
+   Responsive Breakpoints: Tablets, Laptops & Desktops (max-width: 960px)
+   ========================================================================== */
+
+@media (max-width: 960px) {
   .sidebar {
     position: fixed;
     inset: 0 auto 0 0;
-    width: min(300px, 86vw);
+    width: min(310px, 86vw);
     transform: translateX(-105%);
     transition: transform 0.28s cubic-bezier(0.16, 1, 0.3, 1);
     box-shadow: 20px 0 50px rgba(16, 36, 28, 0.25);
+    z-index: 25;
+    padding-top: max(24px, env(safe-area-inset-top));
+    padding-bottom: max(20px, env(safe-area-inset-bottom));
   }
 
   .sidebar-open {
@@ -1385,12 +1392,12 @@ h1 em {
 
   .sidebar-close {
     position: absolute;
-    top: 24px;
+    top: 22px;
     right: 18px;
     display: grid;
     place-items: center;
-    width: 32px;
-    height: 32px;
+    width: 34px;
+    height: 34px;
     border-radius: var(--radius-sm);
     background: #e4eee6;
     color: var(--ink-secondary);
@@ -1399,33 +1406,57 @@ h1 em {
   .scrim {
     position: fixed;
     inset: 0;
-    z-index: 8;
+    z-index: 20;
     display: block;
     background: rgba(16, 36, 28, 0.45);
     backdrop-filter: blur(2px);
     -webkit-backdrop-filter: blur(2px);
   }
 
-  .topbar {
-    height: 58px;
-    padding: 0 16px;
-  }
-
   .mobile-menu {
     display: grid;
     place-items: center;
-    width: 34px;
-    height: 34px;
+    width: 36px;
+    height: 36px;
     border: 1px solid var(--card-border);
     border-radius: var(--radius-sm);
     background: #ffffff;
     color: var(--ink-secondary);
   }
 
+  .topbar {
+    height: 60px;
+    padding: 0 max(18px, env(safe-area-inset-right)) 0 max(18px, env(safe-area-inset-left));
+  }
+
+  .conversation {
+    padding: 24px 20px 32px;
+  }
+
+  .suggestions {
+    width: min(100%, 720px);
+    grid-template-columns: repeat(3, 1fr);
+    gap: 8px;
+  }
+}
+
+/* ==========================================================================
+   Small Tablets & Mobile Phones (max-width: 680px)
+   ========================================================================== */
+
+@media (max-width: 680px) {
+  .topbar {
+    height: 56px;
+    padding: 0 14px;
+  }
+
   .topbar-context {
     font-size: 11px;
     margin-left: 8px;
     margin-right: auto;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
 
   .secure-label {
@@ -1439,41 +1470,45 @@ h1 em {
   }
 
   .conversation {
-    padding: 20px 16px 30px;
+    padding: 16px 14px 28px;
   }
 
   .conversation:not(.conversation-active) {
-    padding: 12px 14px;
+    padding: 10px 14px;
     justify-content: center;
   }
 
   .welcome {
-    padding: 6px 0;
+    padding: 4px 0;
   }
 
   .thinking-orb-large {
     width: 48px;
     height: 48px;
-    margin-bottom: 10px;
+    margin-bottom: 8px;
   }
 
   h1 {
     font-size: 26px;
+    margin: 6px 0 4px;
+    letter-spacing: -0.8px;
   }
 
   .welcome-copy {
-    max-width: 310px;
+    max-width: 320px;
     font-size: 11.5px;
+    line-height: 1.5;
   }
 
   .suggestion-label {
     margin: 14px 0 8px;
+    font-size: 9px;
   }
 
   .suggestions {
     grid-template-columns: 1fr;
     gap: 6px;
-    max-width: 380px;
+    max-width: 400px;
   }
 
   .suggestion-card {
@@ -1492,7 +1527,7 @@ h1 em {
 
   .suggestion-text {
     -webkit-line-clamp: 1;
-    font-size: 11px;
+    font-size: 11.5px;
   }
 
   .suggestion-arrow {
@@ -1504,22 +1539,165 @@ h1 em {
     gap: 10px;
   }
 
-  .composer-wrap {
-    padding: 10px 16px 14px;
-  }
-
-  .composer {
-    height: 52px;
-  }
-
-  .footer-meta {
-    font-size: 8.5px;
-    flex-direction: column;
-    gap: 4px;
-    text-align: center;
+  .trust-badge {
+    font-size: 10px;
   }
 
   .message-content {
-    max-width: 90%;
+    max-width: 92%;
+  }
+
+  .message-bubble {
+    padding: 12px 14px;
+  }
+
+  .message-bubble p {
+    font-size: 13px;
+    line-height: 1.65;
+  }
+
+  .citation {
+    padding: 8px 10px;
+  }
+
+  .composer-wrap {
+    padding: 8px 12px max(10px, env(safe-area-inset-bottom));
+  }
+
+  .composer {
+    height: 50px;
+    padding: 0 6px 0 14px;
+    border-radius: var(--radius-lg);
+  }
+
+  /* Crucial iOS fix: 16px font-size prevents browser auto-zoom on input tap */
+  .composer input {
+    font-size: 16px;
+  }
+
+  .send-button {
+    width: 36px;
+    height: 36px;
+  }
+
+  .footer-meta {
+    font-size: 8px;
+    flex-direction: column;
+    gap: 3px;
+    text-align: center;
+    padding-top: 6px;
+  }
+
+  .error-modal {
+    grid-template-columns: 1fr;
+    gap: 10px;
+    padding: 18px 16px;
+    margin: 10px;
+  }
+
+  .error-modal-icon {
+    width: 38px;
+    height: 38px;
+  }
+
+  .error-modal-action {
+    grid-column: 1;
+    width: 100%;
+    margin-top: 6px;
+    text-align: center;
+  }
+}
+
+/* ==========================================================================
+   Extra-Small Screens (max-width: 380px - iPhone SE / compact devices)
+   ========================================================================== */
+
+@media (max-width: 380px) {
+  h1 {
+    font-size: 22px;
+  }
+
+  .welcome-copy {
+    font-size: 11px;
+    max-width: 280px;
+  }
+
+  .suggestion-card {
+    padding: 8px 10px;
+  }
+
+  .suggestion-text {
+    font-size: 10.5px;
+  }
+
+  .composer {
+    height: 48px;
+  }
+
+  .topbar-context span:last-child {
+    max-width: 150px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+}
+
+/* ==========================================================================
+   Landscape Mode on Mobile Devices (max-height: 520px)
+   ========================================================================== */
+
+@media (max-height: 520px) {
+  .topbar {
+    height: 46px;
+  }
+
+  .welcome {
+    padding: 2px 0;
+  }
+
+  .thinking-orb-large {
+    width: 36px;
+    height: 36px;
+    margin-bottom: 4px;
+  }
+
+  h1 {
+    font-size: 19px;
+    margin: 2px 0;
+  }
+
+  .welcome-copy {
+    display: none;
+  }
+
+  .suggestion-label {
+    margin: 6px 0 4px;
+  }
+
+  .suggestions {
+    grid-template-columns: repeat(3, 1fr);
+    gap: 6px;
+    max-width: 660px;
+  }
+
+  .suggestion-card {
+    min-height: 48px;
+    padding: 6px 10px;
+  }
+
+  .suggestion-card-header {
+    margin-bottom: 2px;
+  }
+
+  .trust-badges {
+    display: none;
+  }
+
+  .composer-wrap {
+    padding: 6px 16px max(6px, env(safe-area-inset-bottom));
+  }
+
+  .composer {
+    height: 44px;
   }
 }
