@@ -24,9 +24,9 @@ const CHAT_SESSION_PATTERN = /^[A-Za-z0-9_-]{43}$/;
 const CHAT_HISTORY_RETENTION_MS = 24 * 60 * 60 * 1000;
 const API_WAKE_TIMEOUT_MS = 3 * 60 * 1000;
 const suggestions = [
-  "What can help with seasonal allergies?",
-  "How does blood pressure work?",
-  "What should I know about vitamin D?",
+  { text: "What can help with seasonal allergies?", icon: Stethoscope },
+  { text: "How does blood pressure work?", icon: HeartPulse },
+  { text: "What should I know about vitamin D?", icon: Sparkles },
 ];
 
 function createChatSession() {
@@ -562,13 +562,26 @@ export default function App() {
                 </p>
                 <div className="suggestion-label">TRY ASKING ABOUT</div>
                 <div className="suggestions">
-                  {suggestions.map((suggestion, index) => (
-                    <button className="suggestion-card" key={suggestion} onClick={() => sendMessage(suggestion)} disabled={loading} type="button">
-                      <span className={`suggestion-icon suggestion-${index}`}><Stethoscope size={16} /></span>
-                      <span className="suggestion-text">{suggestion}</span>
-                      <ArrowUp size={15} className="suggestion-arrow" />
-                    </button>
-                  ))}
+                  {suggestions.map((item, index) => {
+                    const IconComponent = item.icon;
+                    return (
+                      <button
+                        className="suggestion-card"
+                        key={item.text}
+                        onClick={() => sendMessage(item.text)}
+                        disabled={loading}
+                        type="button"
+                      >
+                        <div className="suggestion-card-header">
+                          <span className={`suggestion-icon suggestion-${index}`}>
+                            <IconComponent size={14} />
+                          </span>
+                          <ArrowUp size={13} className="suggestion-arrow" />
+                        </div>
+                        <span className="suggestion-text">{item.text}</span>
+                      </button>
+                    );
+                  })}
                 </div>
                 <div className="trust-badges">
                   <div className="trust-badge"><Check size={13} /> Direct citations</div>
