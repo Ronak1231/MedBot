@@ -6,7 +6,7 @@ An educational health-information chatbot built around cited retrieval, not a me
 
 - **Multiple sources:** the PDFs in `Data/` are indexed in Neon Postgres with pgvector. PubMed and MedlinePlus are searched live for each question.
 - **Cited answers:** retrieved references are returned beside the answer, including links to PubMed/MedlinePlus and page numbers for the book.
-- **Modern UI:** responsive React/Vite chat with animated states, source cards, suggested questions, keyboard-friendly controls, and reduced-motion support. The uploaded document provided UI/animation project references, not a screen mockup.
+- **Modern UI:** responsive React/Vite chat with animated states, source cards, suggested questions, keyboard-friendly controls, and reduced-motion support. The chat waits for a sleeping Render API to wake, shows elapsed time while waiting, and displays actionable API errors without exposing credentials. The uploaded document provided UI/animation project references, not a screen mockup.
 - **Separate deployments:** React is deployed on Vercel; the FastAPI service and ingestion job use Render; Neon stores the PDF chunks and embeddings.
 - **24-hour chat history:** the current browser's anonymous session history is saved in Neon, restored on reload, and expires after 24 hours. An hourly GitHub Actions job physically deletes expired rows; expired messages are also deleted during history/chat requests.
 

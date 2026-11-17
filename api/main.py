@@ -1,4 +1,5 @@
 import logging
+import os
 import re
 from concurrent.futures import ThreadPoolExecutor
 import hashlib
@@ -111,6 +112,26 @@ def direct_document_answer(item):
     )
 
 
+def gemini_error_detail(error):
+    error_text = str(error).casefold()
+    if "gemini_api_key is not configured" in error_text:
+        return "The AI answer service is not configured. Please contact the site administrator."
+
+    try:
+        status_code = int(getattr(error, "code", 0))
+    except (TypeError, ValueError):
+        status_code = 0
+
+    invalid_key = "api key" in error_text or "api_key" in error_text
+    if status_code in (400, 401, 403) and (invalid_key or status_code in (401, 403)):
+        return "The AI provider rejected its API key. Please contact the site administrator."
+    if status_code == 429:
+        return "The AI provider is rate-limited or out of quota. Please try again later."
+    if status_code in (500, 502, 503, 504):
+        return "The AI provider is temporarily unavailable. Please try again in a moment."
+    return "The AI service could not generate a response. Please try again shortly."
+
+
 @app.get("/health")
 def health():
     return {"status": "ok"}
@@ -201,6 +222,12 @@ def chat(
         )
         return ChatResponse(answer=answer, sources=[source], warnings=warnings)
 
+    if not os.getenv("GEMINI_API_KEY"):
+        raise HTTPException(
+            status_code=503,
+            detail="The AI answer service is not configured. Please contact the site administrator.",
+        )
+
     searches = {
         "PubMed": search_pubmed,
         "MedlinePlus": search_medlineplus,
@@ -228,7 +255,7 @@ def chat(
         answer = generate_answer(question, evidence)
     except Exception as error:
         logger.exception("Could not generate an answer")
-        raise HTTPException(status_code=503, detail="The AI service could not generate a response.") from error
+        raise HTTPException(status_code=503, detail=gemini_error_detail(error)) from error
 
     sources = [
         Source(

@@ -88,10 +88,19 @@ a.citation:hover { border-color: #c1dccb; background: #f8fcf8; }
 .citation small { display: block; max-width: 390px; margin-top: 2px; overflow: hidden; color: #8d9991; font-size: 10px; text-overflow: ellipsis; white-space: nowrap; }
 .citation > svg { margin-left: auto; color: #91a49a; flex-shrink: 0; }
 .source-warning { margin: 7px 3px; color: #9a7b49; font-size: 10px; }
-.typing-bubble { display: flex; gap: 4px; align-items: center; padding: 14px; border: 1px solid #e9eeea; border-radius: 4px 14px 14px 14px; background: #fff; }
-.typing-bubble span { width: 5px; height: 5px; border-radius: 50%; background: #78a28a; animation: typing 1s infinite; }
-.typing-bubble span:nth-child(2) { animation-delay: .15s; }
-.typing-bubble span:nth-child(3) { animation-delay: .3s; }
+.typing-bubble { display: flex; gap: 12px; align-items: center; padding: 13px 15px; border: 1px solid #e9eeea; border-radius: 4px 14px 14px 14px; background: #fff; }
+.typing-dots { display: flex; flex-shrink: 0; gap: 4px; align-items: center; }
+.typing-dots span { width: 5px; height: 5px; border-radius: 50%; background: #78a28a; animation: typing 1s infinite; }
+.typing-dots span:nth-child(2) { animation-delay: .15s; }
+.typing-dots span:nth-child(3) { animation-delay: .3s; }
+.typing-copy strong, .typing-copy small { display: block; }
+.typing-copy strong { color: #527362; font-size: 10px; font-weight: 600; }
+.typing-copy small { margin-top: 3px; color: #8d9991; font-size: 9px; line-height: 1.5; }
+.wake-notice { width: min(100%, 650px); display: flex; align-items: center; gap: 12px; margin: 0 auto 18px; padding: 12px 14px; border: 1px solid #dceade; border-radius: 12px; background: #f0f7f1; color: #547261; }
+.wake-notice strong, .wake-notice small { display: block; }
+.wake-notice strong { font-size: 11px; }
+.wake-notice small { margin-top: 3px; color: #83938a; font-size: 10px; line-height: 1.5; }
+.wake-spinner { width: 18px; height: 18px; flex-shrink: 0; border: 2px solid #c9dfcf; border-top-color: #4b8c67; border-radius: 50%; animation: spin .9s linear infinite; }
 .scroll-bottom { position: absolute; right: 24px; bottom: 20px; display: grid; place-items: center; width: 34px; height: 34px; border: 1px solid #dce7dd; border-radius: 50%; background: #fff; color: #4c8069; box-shadow: 0 4px 10px #243d3214; }
 
 .composer-wrap { flex-shrink: 0; display: flex; justify-content: center; padding: 13px 32px 19px; background: linear-gradient(0deg, #f8faf8 82%, #f8faf800); }
@@ -109,6 +118,15 @@ a.citation:hover { border-color: #c1dccb; background: #f8fcf8; }
 .footer-meta svg { color: #709b81; }
 .error-banner { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; padding: 9px 12px; border: 1px solid #f0d9d4; border-radius: 10px; background: #fff8f6; color: #9c554a; font-size: 11px; }
 .error-banner button { display: grid; place-items: center; border: 0; background: none; color: inherit; }
+.error-modal-backdrop { position: fixed; inset: 0; z-index: 20; display: grid; place-items: center; padding: 20px; background: #1d342b70; animation: fade-in .16s ease both; }
+.error-modal { position: relative; width: min(100%, 430px); display: grid; grid-template-columns: 42px 1fr; gap: 12px; padding: 22px; border: 1px solid #f0dfda; border-radius: 16px; background: #fff; box-shadow: 0 20px 60px #10281e30; animation: rise-in .2s ease both; }
+.error-modal-icon { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 12px; background: #fff0ed; color: #b45c50; }
+.error-modal-copy h2 { margin: 1px 28px 6px 0; color: #354c40; font: 700 14px Manrope, sans-serif; }
+.error-modal-copy p { margin: 0; color: #7e8d83; font-size: 11px; line-height: 1.7; overflow-wrap: anywhere; }
+.error-modal-close { position: absolute; top: 13px; right: 13px; display: grid; place-items: center; width: 29px; height: 29px; border: 0; border-radius: 8px; background: #f4f7f4; color: #718078; }
+.error-modal-action { grid-column: 2; justify-self: end; min-width: 72px; margin-top: 2px; padding: 8px 13px; border: 0; border-radius: 9px; background: #438069; color: #fff; font-size: 10px; font-weight: 600; }
+.error-modal-action:hover { background: #326c56; }
+@keyframes fade-in { from { opacity: 0; } to { opacity: 1; } }
 .scrim { display: none; }
 .topbar-actions { display: flex; align-items: center; gap: 20px; }
 

@@ -4,7 +4,7 @@ from unittest.mock import patch
 
 from fastapi.testclient import TestClient
 
-from api.main import app, deduplicate_evidence
+from api.main import app, deduplicate_evidence, gemini_error_detail
 
 
 class EvidenceDeduplicationTests(unittest.TestCase):
@@ -51,6 +51,7 @@ class EvidenceDeduplicationTests(unittest.TestCase):
             patch("api.main.search_medlineplus", return_value=[]),
             patch("api.main.generate_answer", return_value="A cautious answer [1]."),
             patch("api.main.save_chat_exchange") as save_chat_exchange,
+            patch.dict("os.environ", {"GEMINI_API_KEY": "test-key"}),
         ):
             response = TestClient(app).post(
                 "/api/chat",
@@ -103,6 +104,53 @@ class EvidenceDeduplicationTests(unittest.TestCase):
         search_medlineplus.assert_not_called()
         generate_answer.assert_not_called()
         save_chat_exchange.assert_called_once()
+
+    def test_gemini_errors_are_reported_without_exposing_provider_details(self):
+        class ProviderError(Exception):
+            def __init__(self, code, message):
+                super().__init__(message)
+                self.code = code
+
+        invalid_key = ProviderError(400, "API key not valid: secret value")
+        overloaded = ProviderError(503, "temporary provider detail")
+
+        self.assertIn(
+            "not configured",
+            gemini_error_detail(RuntimeError("GEMINI_API_KEY is not configured.")),
+        )
+        self.assertIn("rejected its API key", gemini_error_detail(invalid_key))
+        self.assertNotIn("secret value", gemini_error_detail(invalid_key))
+        self.assertIn("temporarily unavailable", gemini_error_detail(overloaded))
+
+    def test_chat_reports_missing_gemini_key_before_external_search(self):
+        with (
+            patch("api.main.embed_text", return_value=[0.0] * 384),
+            patch(
+                "api.main.search_documents",
+                return_value=[
+                    {
+                        "source": "Medical_book.pdf",
+                        "title": "Medical book",
+                        "page": 8,
+                        "content": "A related passage.",
+                        "similarity": 0.5,
+                    }
+                ],
+            ),
+            patch("api.main.search_pubmed") as search_pubmed,
+            patch("api.main.search_medlineplus") as search_medlineplus,
+            patch.dict("os.environ", {"GEMINI_API_KEY": ""}),
+        ):
+            response = TestClient(app).post(
+                "/api/chat",
+                headers={"X-Chat-Session": "c" * 43},
+                json={"message": "A question without a strong book match"},
+            )
+
+        self.assertEqual(response.status_code, 503)
+        self.assertIn("not configured", response.json()["detail"])
+        search_pubmed.assert_not_called()
+        search_medlineplus.assert_not_called()
 
     def test_chat_requires_a_valid_browser_session(self):
         response = TestClient(app).post("/api/chat", json={"message": "A general question"})

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import {
   ArrowDown,
   ArrowUp,
+  AlertCircle,
   BookOpen,
   Check,
   ExternalLink,
@@ -18,6 +19,7 @@ const API_URL = (import.meta.env.VITE_API_URL || "http://localhost:8000").replac
 const CHAT_SESSION_KEY = "clarity-chat-session";
 const CHAT_SESSION_PATTERN = /^[A-Za-z0-9_-]{43}$/;
 const CHAT_HISTORY_RETENTION_MS = 24 * 60 * 60 * 1000;
+const API_WAKE_TIMEOUT_MS = 3 * 60 * 1000;
 const suggestions = [
   "What can help with seasonal allergies?",
   "How does blood pressure work?",
@@ -55,6 +57,37 @@ function saveChatSession(session) {
     return false;
   }
   return true;
+}
+
+function formatElapsedTime(totalSeconds) {
+  const minutes = Math.floor(totalSeconds / 60);
+  const seconds = totalSeconds % 60;
+  return `${String(minutes).padStart(2, "0")}:${String(seconds).padStart(2, "0")}`;
+}
+
+async function waitForApiReady(onWaiting) {
+  const deadline = Date.now() + API_WAKE_TIMEOUT_MS;
+  while (Date.now() < deadline) {
+    const controller = new AbortController();
+    const timeout = window.setTimeout(() => controller.abort(), 10_000);
+    let response;
+    try {
+      response = await fetch(`${API_URL}/health`, { signal: controller.signal });
+    } catch {
+      // A sleeping service or slow network can fail until the API wakes up.
+    } finally {
+      window.clearTimeout(timeout);
+    }
+
+    if (response?.ok) return;
+    if (response && response.status < 500) {
+      throw new Error(`The assistant health check returned ${response.status}. Please contact the site administrator.`);
+    }
+    onWaiting();
+    if (Date.now() >= deadline) break;
+    await new Promise((resolve) => window.setTimeout(resolve, 2000));
+  }
+  throw new Error("The assistant is taking longer than usual to wake up. Please try again shortly.");
 }
 
 function Message({ message }) {
@@ -101,11 +134,15 @@ export default function App() {
   const [input, setInput] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+  const [isWakingApi, setIsWakingApi] = useState(false);
+  const [loadingStartedAt, setLoadingStartedAt] = useState(null);
+  const [loadingElapsedSeconds, setLoadingElapsedSeconds] = useState(0);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [showScroll, setShowScroll] = useState(false);
   const [chatSession, setChatSession] = useState(getChatSession);
   const feedRef = useRef(null);
   const inputRef = useRef(null);
+  const hasLocalMessagesRef = useRef(false);
 
   useEffect(() => {
     let active = true;
@@ -113,15 +150,38 @@ export default function App() {
       headers: { "X-Chat-Session": chatSession },
     })
       .then(async (response) => {
-        const data = await response.json();
-        if (!response.ok) throw new Error(data.detail || "Could not load chat history.");
-        if (active) setMessages(data.messages || []);
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok) {
+          if (response.status >= 500) {
+            if (active) setIsWakingApi(true);
+            return;
+          }
+          throw new Error(data.detail || "Could not load chat history.");
+        }
+        if (active && !hasLocalMessagesRef.current) {
+          setMessages(data.messages || []);
+          setIsWakingApi(false);
+        }
       })
       .catch((requestError) => {
-        if (active) setError(requestError.message || "Could not load your recent chat.");
+        if (active && requestError instanceof TypeError) {
+          setIsWakingApi(true);
+        } else if (active && requestError.name !== "AbortError") {
+          setError(requestError.message || "Could not load your recent chat.");
+        }
       });
     return () => { active = false; };
   }, [chatSession]);
+
+  useEffect(() => {
+    if (!loadingStartedAt) return undefined;
+    const updateElapsed = () => {
+      setLoadingElapsedSeconds(Math.floor((Date.now() - loadingStartedAt) / 1000));
+    };
+    updateElapsed();
+    const timer = window.setInterval(updateElapsed, 1000);
+    return () => window.clearInterval(timer);
+  }, [loadingStartedAt]);
 
   useEffect(() => {
     const feed = feedRef.current;
@@ -145,8 +205,10 @@ export default function App() {
     saveChatSession(nextSession);
     setChatSession(nextSession);
     setMessages([]);
+    hasLocalMessagesRef.current = true;
     setInput("");
     setError("");
+    setIsWakingApi(false);
     setSidebarOpen(false);
     fetch(`${API_URL}/api/chat/history`, {
       method: "DELETE",
@@ -165,11 +227,17 @@ export default function App() {
     setError("");
     setInput("");
     setLoading(true);
+    setLoadingStartedAt(Date.now());
+    setLoadingElapsedSeconds(0);
+    setIsWakingApi(true);
+    hasLocalMessagesRef.current = true;
     setMessages((current) => [
       ...current,
       { role: "user", text: content, created_at: new Date().toISOString() },
     ]);
     try {
+      await waitForApiReady(() => setIsWakingApi(true));
+      setIsWakingApi(false);
       const response = await fetch(`${API_URL}/api/chat`, {
         method: "POST",
         headers: {
@@ -178,8 +246,14 @@ export default function App() {
         },
         body: JSON.stringify({ message: content }),
       });
-      const data = await response.json();
-      if (!response.ok) throw new Error(data.detail || "Something went wrong. Please try again.");
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        throw new Error(
+          data.detail
+          || `The assistant service returned an error (HTTP ${response.status}). Please try again shortly.`,
+        );
+      }
+      if (!data.answer) throw new Error("The assistant returned an empty answer. Please try again.");
       setMessages((current) => [
         ...current,
         {
@@ -194,6 +268,8 @@ export default function App() {
       setError(requestError.message || "Couldn't connect to the assistant. Check your connection and try again.");
     } finally {
       setLoading(false);
+      setLoadingStartedAt(null);
+      setIsWakingApi(false);
       inputRef.current?.focus();
     }
   }
@@ -235,6 +311,15 @@ export default function App() {
 
         <section className="chat-area" aria-label="Health assistant conversation">
           <div className={`conversation ${messages.length ? "conversation-active" : ""}`} ref={feedRef} onScroll={handleFeedScroll}>
+            {isWakingApi && !loading && (
+              <div className="wake-notice" role="status">
+                <span className="wake-spinner" aria-hidden="true" />
+                <span>
+                  <strong>Waking up the assistant</strong>
+                  <small>The free service may need a little time after inactivity. If you send a message now, it will wait until the service is ready.</small>
+                </span>
+              </div>
+            )}
             {messages.length === 0 ? (
               <div className="welcome">
                 <div className="welcome-orb"><div className="orb-ring" /><HeartPulse size={30} strokeWidth={1.6} /></div>
@@ -258,7 +343,17 @@ export default function App() {
                 {loading && (
                   <div className="message-row assistant">
                     <div className="message-mark"><HeartPulse size={17} /></div>
-                    <div className="typing-bubble" aria-label="Finding an answer"><span /><span /><span /></div>
+                    <div className="typing-bubble" role="status" aria-live="polite">
+                      <div className="typing-dots" aria-hidden="true"><span /><span /><span /></div>
+                      <div className="typing-copy">
+                        <strong>{isWakingApi ? "Waking up the assistant" : "Searching sources and preparing your answer"}</strong>
+                        <small>
+                          {isWakingApi
+                            ? `The free service can take up to a minute to wake. Waiting ${formatElapsedTime(loadingElapsedSeconds)}…`
+                            : `This can take a little while. Elapsed ${formatElapsedTime(loadingElapsedSeconds)}.`}
+                        </small>
+                      </div>
+                    </div>
                   </div>
                 )}
               </div>
@@ -269,7 +364,6 @@ export default function App() {
 
         <footer className="composer-wrap">
           <div className="composer-inner">
-            {error && <div className="error-banner" role="alert">{error}<button onClick={() => setError("")} aria-label="Dismiss error"><X size={14} /></button></div>}
             <form className="composer" onSubmit={(event) => { event.preventDefault(); sendMessage(); }}>
               <input
                 aria-label="Ask a health question"
@@ -289,6 +383,27 @@ export default function App() {
           </div>
         </footer>
       </main>
+      {error && (
+        <div className="error-modal-backdrop">
+          <section
+            className="error-modal"
+            role="alertdialog"
+            aria-modal="true"
+            aria-labelledby="error-modal-title"
+            aria-describedby="error-modal-message"
+          >
+            <div className="error-modal-icon"><AlertCircle size={21} /></div>
+            <div className="error-modal-copy">
+              <h2 id="error-modal-title">We couldn’t complete that request</h2>
+              <p id="error-modal-message">{error}</p>
+            </div>
+            <button className="error-modal-close" onClick={() => setError("")} aria-label="Close error message">
+              <X size={17} />
+            </button>
+            <button className="error-modal-action" onClick={() => setError("")} autoFocus>Got it</button>
+          </section>
+        </div>
+      )}
     </div>
   );
 }
