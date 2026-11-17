@@ -1,14 +1,15 @@
 import { useEffect, useRef, useState } from "react";
 import {
+  AlertCircle,
   ArrowDown,
   ArrowUp,
-  AlertCircle,
   BookOpen,
   Check,
+  Copy,
   ExternalLink,
   HeartPulse,
-  MessageSquare,
   Menu,
+  MessageSquare,
   Plus,
   ShieldCheck,
   Sparkles,
@@ -55,10 +56,10 @@ function getChatSession() {
 function saveChatSession(session) {
   try {
     localStorage.setItem(CHAT_SESSION_KEY, session);
+    return true;
   } catch {
     return false;
   }
-  return true;
 }
 
 function getRecentChatSessions() {
@@ -136,15 +137,70 @@ async function waitForApiReady(onWaiting) {
   throw new Error("The assistant is taking longer than usual to wake up. Please try again shortly.");
 }
 
+/**
+ * ThinkingOrb: Multi-layered organic luminous orb
+ * Inspired by Jakubantalik/thinking-orbs, react-bits, and next-gen AI indicators
+ */
+function ThinkingOrb({ state = "idle", size = "normal" }) {
+  return (
+    <div className={`thinking-orb thinking-orb-${size} thinking-orb-${state}`} aria-hidden="true">
+      <div className="orb-backdrop-glow" />
+      <div className="orb-rings-container">
+        <div className="orb-ring orb-ring-1" />
+        <div className="orb-ring orb-ring-2" />
+      </div>
+      <div className="orb-core">
+        <div className="orb-shimmer-layer" />
+        <div className="orb-specular" />
+      </div>
+      <div className="orb-center-icon">
+        <HeartPulse size={size === "large" ? 32 : size === "small" ? 14 : 20} strokeWidth={1.75} />
+      </div>
+    </div>
+  );
+}
+
 function Message({ message }) {
+  const [copied, setCopied] = useState(false);
+
+  function handleCopy() {
+    if (!message.text) return;
+    try {
+      navigator.clipboard?.writeText(message.text);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 2000);
+    } catch {
+      // Ignore clipboard error
+    }
+  }
+
   return (
     <article className={`message-row ${message.role}`}>
       {message.role === "assistant" && (
-        <div className="message-mark" aria-hidden="true"><HeartPulse size={17} /></div>
+        <div className="message-mark" aria-hidden="true">
+          <ThinkingOrb state="idle" size="small" />
+        </div>
       )}
       <div className="message-content">
         <div className="message-bubble">
-          {message.role === "assistant" && <div className="answer-label"><Sparkles size={13} /> Health guide</div>}
+          {message.role === "assistant" && (
+            <div className="answer-header">
+              <div className="answer-label">
+                <Sparkles size={13} />
+                <span>Health Knowledge Guide</span>
+              </div>
+              <button
+                className="copy-button"
+                onClick={handleCopy}
+                type="button"
+                aria-label={copied ? "Copied to clipboard" : "Copy response"}
+                title={copied ? "Copied!" : "Copy response"}
+              >
+                {copied ? <Check size={12} className="copy-check" /> : <Copy size={12} />}
+                <span>{copied ? "Copied" : "Copy"}</span>
+              </button>
+            </div>
+          )}
           {message.role === "assistant" ? <FormattedText text={message.text} /> : <p>{message.text}</p>}
         </div>
         {message.warnings?.map((warning) => (
@@ -152,19 +208,24 @@ function Message({ message }) {
         ))}
         {message.sources?.length > 0 && (
           <div className="citations">
-            <div className="citations-title"><BookOpen size={13} /> Sources</div>
+            <div className="citations-title"><BookOpen size={13} /> Sources & References</div>
             <div className="citation-list">
               {message.sources.map((source, index) => (
                 <a
                   className="citation"
                   href={source.url || undefined}
                   key={`${source.source}-${source.title}-${index}`}
-                  rel="noreferrer"
+                  rel="noopener noreferrer"
                   target="_blank"
                 >
                   <span className="citation-number">{index + 1}</span>
-                  <span><strong>{source.source}</strong><small>{source.title}{source.page ? ` · p. ${source.page}` : ""}</small></span>
-                  {source.url && <ExternalLink size={13} />}
+                  <div className="citation-body">
+                    <span className="citation-source-name">{source.source}</span>
+                    <small className="citation-title">
+                      {source.title}{source.page ? ` · p. ${source.page}` : ""}
+                    </small>
+                  </div>
+                  {source.url && <ExternalLink size={13} className="citation-ext-icon" />}
                 </a>
               ))}
             </div>
@@ -421,10 +482,16 @@ export default function App() {
           <span className="brand-icon"><HeartPulse size={20} /></span>
           <span>clarity<span className="brand-period">.</span></span>
         </a>
-        <button className="new-chat" onClick={startNewChat} disabled={loading}><Plus size={17} /> New conversation</button>
+        <button className="new-chat" onClick={startNewChat} disabled={loading} type="button">
+          <Plus size={16} />
+          <span>New conversation</span>
+        </button>
         <div className="sidebar-note">
           <div className="note-icon"><ShieldCheck size={17} /></div>
-          <div><strong>Information, not diagnosis</strong><p>Get clear answers grounded in trusted medical sources. Don't share identifying details.</p></div>
+          <div>
+            <strong>Evidence, not diagnosis</strong>
+            <p>Every response is grounded in peer-reviewed and clinical reference databases. Please do not share identifying personal details.</p>
+          </div>
         </div>
         <section className="sidebar-history" aria-label="Recent conversations">
           <div className="sidebar-history-heading"><MessageSquare size={13} /> RECENT CONVERSATIONS</div>
@@ -450,18 +517,25 @@ export default function App() {
         <div className="sidebar-bottom">
           <span className="sidebar-label">YOUR HEALTH COMPANION</span>
           <div className="privacy-chip"><span className="privacy-dot" /> Chat history kept for 24 hours</div>
-          <p className="sidebar-disclaimer">Messages are saved for up to 24 hours and sent to AI and search providers. Don't share identifying health details. For personal care, talk with a qualified health professional.</p>
+          <p className="sidebar-disclaimer">Messages are saved anonymously for up to 24 hours and checked with AI and medical databases. For medical decisions, always consult a licensed healthcare professional.</p>
         </div>
-        <button className="sidebar-close" onClick={() => setSidebarOpen(false)} aria-label="Close menu"><X size={19} /></button>
+        <button className="sidebar-close" onClick={() => setSidebarOpen(false)} aria-label="Close menu" type="button">
+          <X size={19} />
+        </button>
       </aside>
-      {sidebarOpen && <button className="scrim" onClick={() => setSidebarOpen(false)} aria-label="Close navigation" />}
+      {sidebarOpen && <button className="scrim" onClick={() => setSidebarOpen(false)} aria-label="Close navigation" type="button" />}
 
       <main className="main-panel">
         <header className="topbar">
-          <button className="icon-button mobile-menu" onClick={() => setSidebarOpen(true)} aria-label="Open menu"><Menu size={19} /></button>
-          <div className="topbar-context"><span className="context-dot" /> A calmer way to understand your health</div>
+          <button className="icon-button mobile-menu" onClick={() => setSidebarOpen(true)} aria-label="Open menu" type="button">
+            <Menu size={19} />
+          </button>
+          <div className="topbar-context">
+            <span className="context-dot" />
+            <span>Evidence-based clinical health guidance</span>
+          </div>
           <div className="topbar-actions">
-            <div className="secure-label"><ShieldCheck size={15} /> 24-hour history</div>
+            <div className="secure-label"><ShieldCheck size={15} /> 24-hour privacy</div>
           </div>
         </header>
 
@@ -471,42 +545,55 @@ export default function App() {
               <div className="wake-notice" role="status">
                 <span className="wake-spinner" aria-hidden="true" />
                 <span>
-                  <strong>Waking up the assistant</strong>
-                  <small>The server may take a little time to start after inactivity. If you send a message now, it will wait until the server is ready.</small>
+                  <strong>Waking up the assistant service</strong>
+                  <small>The backend server is initializing after a period of rest. Any question you submit will automatically process once ready.</small>
                 </span>
               </div>
             )}
             {messages.length === 0 ? (
               <div className="welcome">
-                <div className="welcome-orb"><div className="orb-ring" /><HeartPulse size={30} strokeWidth={1.6} /></div>
-                <div className="eyebrow"><span /> YOUR PERSONAL HEALTH GUIDE</div>
+                <div className="welcome-orb-container">
+                  <ThinkingOrb state="idle" size="large" />
+                </div>
+                <div className="eyebrow"><span /> EVIDENCE-BASED HEALTH INTELLIGENCE</div>
                 <h1>Health questions,<br /><em>meet clear answers.</em></h1>
-                <p className="welcome-copy">A thoughtful starting point for understanding health topics, backed by trusted medical sources.</p>
-                <div className="suggestion-label">TRY ASKING</div>
+                <p className="welcome-copy">
+                  A calm, thoughtful starting point for exploring wellness and medical topics, backed by peer-reviewed PubMed studies, MedlinePlus, and clinical reference texts.
+                </p>
+                <div className="suggestion-label">TRY ASKING ABOUT</div>
                 <div className="suggestions">
                   {suggestions.map((suggestion, index) => (
-                    <button className="suggestion-card" key={suggestion} onClick={() => sendMessage(suggestion)} disabled={loading}>
+                    <button className="suggestion-card" key={suggestion} onClick={() => sendMessage(suggestion)} disabled={loading} type="button">
                       <span className={`suggestion-icon suggestion-${index}`}><Stethoscope size={16} /></span>
-                      <span>{suggestion}</span><ArrowUp size={15} className="suggestion-arrow" />
+                      <span className="suggestion-text">{suggestion}</span>
+                      <ArrowUp size={15} className="suggestion-arrow" />
                     </button>
                   ))}
                 </div>
-                <div className="trust-line"><Check size={14} /> Answers link to their sources</div>
+                <div className="trust-badges">
+                  <div className="trust-badge"><Check size={13} /> Direct citations</div>
+                  <div className="trust-badge"><ShieldCheck size={13} /> 24-hr privacy retention</div>
+                  <div className="trust-badge"><BookOpen size={13} /> Verified sources</div>
+                </div>
               </div>
             ) : (
               <div className="message-list">
                 {messages.map((message, index) => <Message key={`${index}-${message.role}`} message={message} />)}
                 {loading && (
                   <div className="message-row assistant">
-                    <div className="message-mark"><HeartPulse size={17} /></div>
+                    <div className="message-mark">
+                      <ThinkingOrb state={isWakingApi ? "waking" : "thinking"} size="small" />
+                    </div>
                     <div className="typing-bubble" role="status" aria-live="polite">
-                      <div className="typing-dots" aria-hidden="true"><span /><span /><span /></div>
+                      <div className="thinking-indicator" aria-hidden="true">
+                        <div className="typing-dots"><span /><span /><span /></div>
+                      </div>
                       <div className="typing-copy">
-                        <strong>{isWakingApi ? "Waking up the assistant" : "Searching sources and preparing your answer"}</strong>
+                        <strong>{isWakingApi ? "Waking up the assistant" : "Searching medical sources & generating guidance"}</strong>
                         <small>
                           {isWakingApi
                             ? `The server may take a little while to start. Waiting ${formatElapsedTime(loadingElapsedSeconds)}…`
-                            : `This can take a little while. Elapsed ${formatElapsedTime(loadingElapsedSeconds)}.`}
+                            : `Consulting PubMed, MedlinePlus & indexed library. Elapsed ${formatElapsedTime(loadingElapsedSeconds)}.`}
                         </small>
                       </div>
                     </div>
@@ -515,7 +602,11 @@ export default function App() {
               </div>
             )}
           </div>
-          {showScroll && <button className="scroll-bottom" onClick={() => feedRef.current?.scrollTo({ top: feedRef.current.scrollHeight, behavior: "smooth" })} aria-label="Scroll to latest message"><ArrowDown size={16} /></button>}
+          {showScroll && (
+            <button className="scroll-bottom" onClick={() => feedRef.current?.scrollTo({ top: feedRef.current.scrollHeight, behavior: "smooth" })} aria-label="Scroll to latest message" type="button">
+              <ArrowDown size={16} />
+            </button>
+          )}
         </section>
 
         <footer className="composer-wrap">
@@ -526,7 +617,7 @@ export default function App() {
                 autoComplete="off"
                 maxLength={2000}
                 onChange={(event) => setInput(event.target.value)}
-                placeholder="Ask a health question..."
+                placeholder="Ask a health or wellness question..."
                 ref={inputRef}
                 value={input}
               />
@@ -535,7 +626,10 @@ export default function App() {
                 <ArrowUp size={18} />
               </button>
             </form>
-            <div className="footer-meta"><span><ShieldCheck size={13} /> History expires after 24 hours</span><span>Not a substitute for medical advice</span></div>
+            <div className="footer-meta">
+              <span><ShieldCheck size={13} /> History expires automatically after 24 hours</span>
+              <span>General educational information · Not a substitute for professional medical advice</span>
+            </div>
           </div>
         </footer>
       </main>
@@ -553,10 +647,10 @@ export default function App() {
               <h2 id="error-modal-title">We couldn’t complete that request</h2>
               <p id="error-modal-message">{error}</p>
             </div>
-            <button className="error-modal-close" onClick={() => setError("")} aria-label="Close error message">
+            <button className="error-modal-close" onClick={() => setError("")} aria-label="Close error message" type="button">
               <X size={17} />
             </button>
-            <button className="error-modal-action" onClick={() => setError("")} autoFocus>Got it</button>
+            <button className="error-modal-action" onClick={() => setError("")} autoFocus type="button">Got it</button>
           </section>
         </div>
       )}
