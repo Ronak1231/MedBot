@@ -294,7 +294,7 @@ export default function App() {
         <div className="sidebar-bottom">
           <span className="sidebar-label">YOUR HEALTH COMPANION</span>
           <div className="privacy-chip"><span className="privacy-dot" /> Chat history kept for 24 hours</div>
-          <p className="sidebar-disclaimer">Messages are saved in Neon for up to 24 hours and sent to AI and search providers. Don't share identifying health details. For personal care, talk with a qualified health professional.</p>
+          <p className="sidebar-disclaimer">Messages are saved for up to 24 hours and sent to AI and search providers. Don't share identifying health details. For personal care, talk with a qualified health professional.</p>
         </div>
         <button className="sidebar-close" onClick={() => setSidebarOpen(false)} aria-label="Close menu"><X size={19} /></button>
       </aside>
@@ -316,7 +316,7 @@ export default function App() {
                 <span className="wake-spinner" aria-hidden="true" />
                 <span>
                   <strong>Waking up the assistant</strong>
-                  <small>The free service may need a little time after inactivity. If you send a message now, it will wait until the service is ready.</small>
+                  <small>The server may take a little time to start after inactivity. If you send a message now, it will wait until the server is ready.</small>
                 </span>
               </div>
             )}
@@ -349,7 +349,7 @@ export default function App() {
                         <strong>{isWakingApi ? "Waking up the assistant" : "Searching sources and preparing your answer"}</strong>
                         <small>
                           {isWakingApi
-                            ? `The free service can take up to a minute to wake. Waiting ${formatElapsedTime(loadingElapsedSeconds)}…`
+                            ? `The server may take a little while to start. Waiting ${formatElapsedTime(loadingElapsedSeconds)}…`
                             : `This can take a little while. Elapsed ${formatElapsedTime(loadingElapsedSeconds)}.`}
                         </small>
                       </div>
