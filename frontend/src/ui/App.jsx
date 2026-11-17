@@ -240,7 +240,12 @@ export default function App() {
 
   useEffect(() => {
     const feed = feedRef.current;
-    if (feed) feed.scrollTo({ top: feed.scrollHeight, behavior: "smooth" });
+    if (!feed) return;
+    if (!messages.length && !loading) {
+      feed.scrollTo({ top: 0, behavior: "auto" });
+      return;
+    }
+    feed.scrollTo({ top: feed.scrollHeight, behavior: "smooth" });
   }, [messages, loading]);
 
   useEffect(() => {
