@@ -157,6 +157,48 @@ class EvidenceDeduplicationTests(unittest.TestCase):
 
         self.assertEqual(response.status_code, 401)
 
+    def test_chat_understands_follow_up_with_previous_context(self):
+        previous_history = [
+            {"role": "user", "text": "What is acne?", "sources": [], "warnings": []},
+            {"role": "assistant", "text": "Acne is a skin disease characterized by pimples.", "sources": [], "warnings": []},
+        ]
+        with (
+            patch("api.main.load_chat_history", return_value=previous_history),
+            patch("api.main.embed_text", return_value=[0.0] * 384) as embed_text_mock,
+            patch("api.main.search_documents", return_value=[]),
+            patch(
+                "api.main.search_pubmed",
+                return_value=[
+                    {
+                        "source": "PubMed",
+                        "title": "Acne therapy review",
+                        "url": "https://pubmed.ncbi.nlm.nih.gov/999/",
+                        "page": None,
+                        "content": "Topical retinoids and benzoyl peroxide treat acne.",
+                    }
+                ],
+            ) as search_pubmed_mock,
+            patch("api.main.search_medlineplus", return_value=[]),
+            patch("api.main.generate_answer", return_value="You can treat acne with benzoyl peroxide [1].") as generate_answer_mock,
+            patch("api.main.save_chat_exchange"),
+            patch.dict("os.environ", {"GEMINI_API_KEY": "test-key"}),
+        ):
+            response = TestClient(app).post(
+                "/api/chat",
+                headers={"X-Chat-Session": "d" * 43},
+                json={"message": "how to treat it?"},
+            )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["answer"], "You can treat acne with benzoyl peroxide [1].")
+        # Check that generate_answer received history
+        generate_answer_mock.assert_called_once()
+        _, kwargs = generate_answer_mock.call_args
+        self.assertEqual(kwargs.get("history"), previous_history)
+        # Check that search query was contextualized to mention acne
+        searched_term = search_pubmed_mock.call_args.args[0].lower()
+        self.assertIn("acne", searched_term)
+
 
 if __name__ == "__main__":
     unittest.main()

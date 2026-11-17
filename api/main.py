@@ -166,6 +166,73 @@ def clear_chat_history(session_id: str = Depends(get_chat_session_id)):
         raise HTTPException(status_code=503, detail="Chat history could not be cleared.") from error
 
 
+def contextualize_query(question: str, history: list[dict]) -> str:
+    if not history:
+        return question
+
+    recent_turns = []
+    for msg in history[-4:]:
+        role = "User" if msg.get("role") == "user" else "Assistant"
+        text = (msg.get("text") or msg.get("content") or "").strip()
+        if text:
+            recent_turns.append(f"{role}: {text[:150]}")
+    if not recent_turns:
+        return question
+
+    referential_pattern = re.compile(
+        r"\b(it|its|this|that|these|those|them|the condition|the disease|the illness|"
+        r"symptoms?|causes?|treatment|cure|treat|prevent(?:ion)?|manage(?:ment)?|medication|"
+        r"side effects?|how to|what about|and for|why|does it|can it|is it)\b",
+        re.IGNORECASE,
+    )
+    if len(question.split()) > 10 and not referential_pattern.search(question):
+        return question
+
+    if os.getenv("GEMINI_API_KEY"):
+        try:
+            from api.providers import get_gemini_client
+            from api.settings import DEFAULT_GEMINI_MODEL
+            from google.genai import types
+
+            history_context = "\n".join(recent_turns)
+            prompt = (
+                "Given this health discussion history and follow-up question, rewrite the follow-up "
+                "into a concise, standalone medical search query that explicitly names the condition, "
+                "symptom, or subject being discussed. Output ONLY the standalone search query without explanations or quotes.\n\n"
+                f"History:\n{history_context}\n\n"
+                f"Follow-up: {question}\n\n"
+                "Standalone query:"
+            )
+            response = get_gemini_client().models.generate_content(
+                model=os.getenv("GEMINI_MODEL", DEFAULT_GEMINI_MODEL),
+                contents=prompt,
+                config=types.GenerateContentConfig(
+                    temperature=0.0,
+                    max_output_tokens=30,
+                ),
+            )
+            standalone = (response.text or "").strip().strip('"\'')
+            if standalone and len(standalone) <= 200:
+                logger.info("Contextualized search query from '%s' to '%s'", question, standalone)
+                return standalone
+        except Exception as e:
+            logger.warning("Query contextualization fallback: %s", e)
+
+    last_user_msg = next((m for m in reversed(history) if m.get("role") == "user"), None)
+    if last_user_msg:
+        prev_text = (last_user_msg.get("text") or last_user_msg.get("content") or "").strip()
+        cleaned_prev = re.sub(
+            r"^(what (is|are|does)|tell me about|explain|how does)\s+",
+            "",
+            prev_text,
+            flags=re.IGNORECASE,
+        ).strip("?. ")
+        if cleaned_prev:
+            return f"{cleaned_prev} {question}"
+
+    return question
+
+
 @app.post("/api/chat", response_model=ChatResponse)
 def chat(
     payload: ChatRequest,
@@ -188,8 +255,17 @@ def chat(
             warnings=warnings,
         )
 
+    history = []
     try:
-        query_embedding = embed_text(question)
+        history = load_chat_history(session_id)
+    except Exception as error:
+        logger.debug("Could not load chat history for context: %s", error)
+        history = []
+
+    search_query = contextualize_query(question, history)
+
+    try:
+        query_embedding = embed_text(search_query)
     except Exception as error:
         logger.exception("Could not create query embedding")
         raise HTTPException(status_code=503, detail="The AI service is temporarily unavailable.") from error
@@ -215,6 +291,7 @@ def chat(
     if (
         best_document_match
         and float(best_document_match.get("similarity") or 0) >= DIRECT_ANSWER_SIMILARITY_THRESHOLD
+        and not history
     ):
         source = Source(
             title=best_document_match["title"],
@@ -243,7 +320,7 @@ def chat(
         "MedlinePlus": search_medlineplus,
     }
     with ThreadPoolExecutor(max_workers=2) as executor:
-        futures = {name: executor.submit(search, question) for name, search in searches.items()}
+        futures = {name: executor.submit(search, search_query) for name, search in searches.items()}
         for name, future in futures.items():
             try:
                 evidence.extend(future.result())
@@ -262,7 +339,7 @@ def chat(
     evidence = deduplicate_evidence(evidence)
 
     try:
-        answer = generate_answer(question, evidence)
+        answer = generate_answer(question, evidence, history=history)
     except Exception as error:
         logger.exception("Could not generate an answer")
         raise HTTPException(status_code=503, detail=gemini_error_detail(error)) from error
@@ -278,4 +355,5 @@ def chat(
     ]
     source_data = [source.model_dump() for source in sources]
     persist_chat_exchange(session_id, question, answer, source_data, warnings)
+    return ChatResponse(answer=answer, sources=sources, warnings=warnings)
     return ChatResponse(answer=answer, sources=sources, warnings=warnings)

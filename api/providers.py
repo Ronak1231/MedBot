@@ -15,7 +15,7 @@ def get_gemini_client():
     return genai.Client(api_key=api_key)
 
 
-def generate_answer(question, evidence):
+def generate_answer(question, evidence, history=None):
     context = "\n\n".join(
         f"[{index}] {item['title']} ({item['source']})\n{item['content']}"
         for index, item in enumerate(evidence, start=1)
@@ -31,11 +31,29 @@ def generate_answer(question, evidence):
         "(including severe chest pain, trouble breathing, stroke symptoms, "
         "severe bleeding, poisoning, or immediate risk of self-harm), tell the "
         "person to contact local emergency services now. This is not a substitute "
-        "for professional medical care."
+        "for professional medical care. "
+        "Maintain conversational continuity with previous turns in the chat history: "
+        "resolve pronouns (such as 'it', 'this', 'the condition') referencing previously "
+        "discussed health topics, and answer follow-up questions directly."
     )
+    history_block = ""
+    if history:
+        turns = []
+        for msg in history[-6:]:
+            role = "User" if msg.get("role") == "user" else "Assistant"
+            text = (msg.get("text") or msg.get("content") or "").strip()
+            if text:
+                if role == "Assistant" and len(text) > 300:
+                    text = text[:300] + "..."
+                turns.append(f"{role}: {text}")
+        if turns:
+            history_block = "Previous conversation:\n" + "\n".join(turns) + "\n\n"
+
+    contents = f"{history_block}Evidence:\n{context}\n\nQuestion: {question}"
+
     response = get_gemini_client().models.generate_content(
         model=os.getenv("GEMINI_MODEL", DEFAULT_GEMINI_MODEL),
-        contents=f"Question: {question}\n\nEvidence:\n{context}",
+        contents=contents,
         config=types.GenerateContentConfig(
             system_instruction=system_instruction,
             temperature=0.2,
