@@ -18,7 +18,16 @@ jobs:
           python-version: "3.11"
       - name: Install database dependencies
         run: python -m pip install "psycopg[binary]>=3.2,<4" "pgvector>=0.3,<1"
+      - name: Verify database secret
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+        run: |
+          if [ -z "$DATABASE_URL" ]; then
+            echo "::error::Add the DATABASE_URL repository Actions secret with the Neon connection string."
+            exit 1
+          fi
       - name: Delete expired chat messages
         run: python scripts/cleanup_expired_chats.py
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          PYTHONPATH: ${{ github.workspace }}
