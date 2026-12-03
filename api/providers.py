@@ -35,6 +35,34 @@ def _is_model_unavailable_error(error):
     return code == 404 or "not found" in text or "not supported for generatecontent" in text
 
 
+def _is_retryable_model_error(error):
+    code = getattr(error, "code", None)
+    return _is_model_unavailable_error(error) or code == 503
+
+
+@lru_cache(maxsize=1)
+def _discover_gemini_models():
+    excluded = ("embedding", "tts", "image", "veo", "lyria", "robotics", "aqa")
+    discovered = []
+    try:
+        for model in get_gemini_client().models.list():
+            name = (getattr(model, "name", None) or "").removeprefix("models/")
+            if not name.startswith("gemini-"):
+                continue
+            if any(skip in name.casefold() for skip in excluded):
+                continue
+            actions = getattr(model, "supported_actions", None) or []
+            if actions and "generateContent" not in actions:
+                continue
+            discovered.append(name)
+    except Exception as error:
+        logger.warning("Could not list Gemini models dynamically (%s).", type(error).__name__)
+        return ()
+
+    discovered.sort(key=lambda item: (0 if "flash" in item else 1, item))
+    return tuple(discovered)
+
+
 def _call_gemini_model(model, contents, system_instruction, temperature, max_output_tokens):
     config = {
         "temperature": temperature,
@@ -53,12 +81,15 @@ def _call_gemini_model(model, contents, system_instruction, temperature, max_out
             config=types.GenerateContentConfig(**config),
         )
     except genai_errors.ClientError as error:
-        # Some models reject thinking_budget=0: retry once without it.
-        if (
-            getattr(error, "code", None) == 400
-            and "thinking" in str(error).lower()
-            and "thinking_config" in config
-        ):
+        error_text = str(error).casefold()
+        geo_or_key_error = (
+            "location is not supported" in error_text
+            or "failed_precondition" in error_text
+            or "api key" in error_text
+            or "api_key" in error_text
+        )
+        # Some models reject thinking_config (or thinking_budget=0): retry once without it.
+        if getattr(error, "code", None) == 400 and "thinking_config" in config and not geo_or_key_error:
             config.pop("thinking_config")
             return get_gemini_client().models.generate_content(
                 model=model,
@@ -69,11 +100,17 @@ def _call_gemini_model(model, contents, system_instruction, temperature, max_out
 
 
 def _generate_with_gemini(contents, system_instruction=None, temperature=0.2, max_output_tokens=2048):
-    candidates = _gemini_candidate_models()
+    tried = set()
+    queue = list(_gemini_candidate_models())
+    discovered_checked = False
     last_error = None
     response = None
 
-    for index, model in enumerate(candidates):
+    while queue:
+        model = queue.pop(0)
+        if model in tried:
+            continue
+        tried.add(model)
         try:
             response = _call_gemini_model(
                 model,
@@ -83,14 +120,21 @@ def _generate_with_gemini(contents, system_instruction=None, temperature=0.2, ma
                 max_output_tokens,
             )
             break
-        except genai_errors.ClientError as error:
+        except (genai_errors.ClientError, genai_errors.ServerError) as error:
             last_error = error
-            if _is_model_unavailable_error(error) and index < len(candidates) - 1:
-                logger.warning("Gemini model '%s' unavailable; trying fallback model.", model)
+            if _is_model_unavailable_error(error) and not discovered_checked:
+                discovered_checked = True
+                for item in _discover_gemini_models():
+                    if item not in tried and item not in queue:
+                        queue.append(item)
+            if _is_retryable_model_error(error) and queue:
+                logger.warning("Gemini model '%s' failed (%s); trying next model.", model, getattr(error, "code", type(error).__name__))
                 continue
             raise
     else:
-        raise last_error
+        if last_error is not None:
+            raise last_error
+        raise RuntimeError("No Gemini models are available.")
 
     answer = (response.text or "").strip()
     if not answer:

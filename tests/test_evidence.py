@@ -127,7 +127,7 @@ class EvidenceDeduplicationTests(unittest.TestCase):
         self.assertNotIn("secret value", gemini_error_detail(invalid_key))
         self.assertIn("temporarily unavailable", gemini_error_detail(overloaded))
         self.assertIn("region", gemini_error_detail(unsupported_region))
-        self.assertIn("gemini-2.5-flash", gemini_error_detail(missing_model))
+        self.assertIn("gemini-3.5-flash-lite", gemini_error_detail(missing_model))
 
     def test_chat_reports_missing_gemini_key_before_external_search(self):
         with (

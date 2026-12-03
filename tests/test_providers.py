@@ -108,21 +108,50 @@ class ProviderFallbackTests(unittest.TestCase):
         gemini_client.models.generate_content.side_effect = [
             genai_errors.ClientError(
                 404,
-                {"error": {"code": 404, "message": "models/gemini-3.5-flash-lite is not found"}},
+                {"error": {"code": 404, "message": "models/gemini-2.5-flash is not found"}},
             ),
             SimpleNamespace(text="Fallback model answer [1].", candidates=[]),
         ]
 
         with (
             patch("api.providers.get_gemini_client", return_value=gemini_client),
-            patch.dict(os.environ, {"GEMINI_API_KEY": "g-key", "GEMINI_MODEL": "gemini-3.5-flash-lite", "GROQ_API_KEY": ""}, clear=False),
+            patch("api.providers._discover_gemini_models", return_value=()),
+            patch.dict(os.environ, {"GEMINI_API_KEY": "g-key", "GEMINI_MODEL": "gemini-2.5-flash", "GROQ_API_KEY": ""}, clear=False),
         ):
             answer = generate_answer("What is acne?", self.evidence)
 
         self.assertEqual(answer, "Fallback model answer [1].")
         self.assertEqual(gemini_client.models.generate_content.call_count, 2)
         second_call_model = gemini_client.models.generate_content.call_args_list[1].kwargs["model"]
-        self.assertEqual(second_call_model, "gemini-2.5-flash")
+        self.assertEqual(second_call_model, "gemini-3.5-flash-lite")
+
+    def test_discovers_gemini_models_when_candidates_return_404(self):
+        gemini_client = Mock()
+        gemini_client.models.list.return_value = [
+            SimpleNamespace(name="models/gemini-4.0-flash", supported_actions=["generateContent"]),
+        ]
+        not_found = genai_errors.ClientError(
+            404,
+            {"error": {"code": 404, "message": "model is not found"}},
+        )
+        gemini_client.models.generate_content.side_effect = [
+            not_found,
+            not_found,
+            not_found,
+            not_found,
+            SimpleNamespace(text="Discovered model answer [1].", candidates=[]),
+        ]
+
+        from api.providers import _discover_gemini_models
+        _discover_gemini_models.cache_clear()
+        with (
+            patch("api.providers.get_gemini_client", return_value=gemini_client),
+            patch.dict(os.environ, {"GEMINI_API_KEY": "g-key", "GEMINI_MODEL": "gemini-3.5-flash-lite", "GROQ_API_KEY": ""}, clear=False),
+        ):
+            answer = generate_answer("What is acne?", self.evidence)
+
+        self.assertEqual(answer, "Discovered model answer [1].")
+        self.assertEqual(gemini_client.models.generate_content.call_args_list[-1].kwargs["model"], "gemini-4.0-flash")
 
 
 if __name__ == "__main__":
