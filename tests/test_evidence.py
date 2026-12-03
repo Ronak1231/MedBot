@@ -113,6 +113,10 @@ class EvidenceDeduplicationTests(unittest.TestCase):
 
         invalid_key = ProviderError(400, "API key not valid: secret value")
         overloaded = ProviderError(503, "temporary provider detail")
+        unsupported_region = ProviderError(
+            400,
+            "400 FAILED_PRECONDITION. {'error': {'code': 400, 'message': 'User location is not supported for the API use.'}}",
+        )
 
         self.assertIn(
             "not configured",
@@ -121,6 +125,7 @@ class EvidenceDeduplicationTests(unittest.TestCase):
         self.assertIn("rejected its API key", gemini_error_detail(invalid_key))
         self.assertNotIn("secret value", gemini_error_detail(invalid_key))
         self.assertIn("temporarily unavailable", gemini_error_detail(overloaded))
+        self.assertIn("region", gemini_error_detail(unsupported_region))
 
     def test_chat_reports_missing_gemini_key_before_external_search(self):
         with (

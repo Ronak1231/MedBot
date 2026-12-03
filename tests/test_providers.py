@@ -1,8 +1,12 @@
+import os
 import unittest
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
+from google.genai import errors as genai_errors
+
 from api.embeddings import embed_texts
+from api.providers import generate_answer
 
 
 class EmbeddingBatchTests(unittest.TestCase):
@@ -38,6 +42,66 @@ class EmbeddingBatchTests(unittest.TestCase):
 
         with self.assertRaisesRegex(RuntimeError, "unexpected dimension"):
             embed_texts(["passage"])
+
+
+class ProviderFallbackTests(unittest.TestCase):
+    def setUp(self):
+        self.evidence = [{"title": "Acne overview", "source": "MedlinePlus", "content": "Acne affects hair follicles."}]
+
+    def test_falls_back_to_groq_when_gemini_fails_with_region_error(self):
+        gemini_client = Mock()
+        gemini_client.models.generate_content.side_effect = genai_errors.ClientError(
+            400,
+            {"error": {"code": 400, "message": "User location is not supported for the API use.", "status": "FAILED_PRECONDITION"}},
+        )
+        groq_response = Mock()
+        groq_response.json.return_value = {
+            "choices": [{"message": {"content": "Acne involves clogged hair follicles [1]."}}]
+        }
+
+        with (
+            patch("api.providers.get_gemini_client", return_value=gemini_client),
+            patch("api.providers.requests.post", return_value=groq_response) as post_mock,
+            patch.dict(os.environ, {"GEMINI_API_KEY": "g-key", "GROQ_API_KEY": "q-key"}, clear=False),
+        ):
+            answer = generate_answer("What is acne?", self.evidence)
+
+        self.assertEqual(answer, "Acne involves clogged hair follicles [1].")
+        post_mock.assert_called_once()
+
+    def test_uses_groq_directly_when_only_groq_key_is_configured(self):
+        groq_response = Mock()
+        groq_response.json.return_value = {
+            "choices": [{"message": {"content": "General acne info [1]."}}]
+        }
+
+        with (
+            patch("api.providers.requests.post", return_value=groq_response) as post_mock,
+            patch.dict(os.environ, {"GEMINI_API_KEY": "", "GROQ_API_KEY": "q-key"}, clear=False),
+        ):
+            answer = generate_answer("What is acne?", self.evidence)
+
+        self.assertEqual(answer, "General acne info [1].")
+        post_mock.assert_called_once()
+
+    def test_retries_without_thinking_config_if_flash_model_rejects_it(self):
+        gemini_client = Mock()
+        gemini_client.models.generate_content.side_effect = [
+            genai_errors.ClientError(
+                400,
+                {"error": {"code": 400, "message": "Thinking budget is not supported for this model."}},
+            ),
+            SimpleNamespace(text="Acne answer [1].", candidates=[]),
+        ]
+
+        with (
+            patch("api.providers.get_gemini_client", return_value=gemini_client),
+            patch.dict(os.environ, {"GEMINI_API_KEY": "g-key", "GEMINI_MODEL": "gemini-3.5-flash-lite", "GROQ_API_KEY": ""}, clear=False),
+        ):
+            answer = generate_answer("What is acne?", self.evidence)
+
+        self.assertEqual(answer, "Acne answer [1].")
+        self.assertEqual(gemini_client.models.generate_content.call_count, 2)
 
 
 if __name__ == "__main__":

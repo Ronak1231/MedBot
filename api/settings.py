@@ -4,6 +4,7 @@ import os
 VECTOR_DIMENSION = 384
 LOCAL_EMBEDDING_MODEL = "BAAI/bge-small-en-v1.5"
 DEFAULT_GEMINI_MODEL = "gemini-3.8-flash"
+DEFAULT_GROQ_MODEL = "llama-3.3-70b-versatile"
 
 
 def allowed_origins():

@@ -1,10 +1,15 @@
+import logging
 import os
 from functools import lru_cache
 
+import requests
 from google import genai
-from google.genai import types
+from google.genai import errors as genai_errors, types
 
-from api.settings import DEFAULT_GEMINI_MODEL
+from api.settings import DEFAULT_GEMINI_MODEL, DEFAULT_GROQ_MODEL
+
+logger = logging.getLogger(__name__)
+GROQ_CHAT_COMPLETIONS_URL = "https://api.groq.com/openai/v1/chat/completions"
 
 
 @lru_cache(maxsize=1)
@@ -13,6 +18,126 @@ def get_gemini_client():
     if not api_key:
         raise RuntimeError("GEMINI_API_KEY is not configured.")
     return genai.Client(api_key=api_key)
+
+
+def _generate_with_gemini(contents, system_instruction=None, temperature=0.2, max_output_tokens=2048):
+    model = os.getenv("GEMINI_MODEL", DEFAULT_GEMINI_MODEL)
+    config = {
+        "temperature": temperature,
+        # Thinking tokens count against this limit; too small = empty answer.
+        "max_output_tokens": max_output_tokens,
+    }
+    if system_instruction:
+        config["system_instruction"] = system_instruction
+    if "flash" in model:
+        config["thinking_config"] = types.ThinkingConfig(thinking_budget=0)
+
+    try:
+        response = get_gemini_client().models.generate_content(
+            model=model,
+            contents=contents,
+            config=types.GenerateContentConfig(**config),
+        )
+    except genai_errors.ClientError as error:
+        # Some models reject thinking_budget=0: retry once without it.
+        if getattr(error, "code", None) == 400 and "thinking" in str(error).lower() and "thinking_config" in config:
+            config.pop("thinking_config")
+            response = get_gemini_client().models.generate_content(
+                model=model,
+                contents=contents,
+                config=types.GenerateContentConfig(**config),
+            )
+        else:
+            raise
+
+    answer = (response.text or "").strip()
+    if not answer:
+        reason = response.candidates[0].finish_reason if response.candidates else "no candidates"
+        raise RuntimeError(f"The language model returned an empty answer (finish_reason={reason}).")
+    return answer
+
+
+def _generate_with_groq(contents, system_instruction=None, temperature=0.2, max_output_tokens=1024):
+    api_key = os.getenv("GROQ_API_KEY")
+    if not api_key:
+        raise RuntimeError("GROQ_API_KEY is not configured.")
+    model = os.getenv("GROQ_MODEL", DEFAULT_GROQ_MODEL)
+    messages = []
+    if system_instruction:
+        messages.append({"role": "system", "content": system_instruction})
+    messages.append({"role": "user", "content": contents})
+
+    response = requests.post(
+        GROQ_CHAT_COMPLETIONS_URL,
+        headers={
+            "Authorization": f"Bearer {api_key}",
+            "Content-Type": "application/json",
+        },
+        json={
+            "model": model,
+            "messages": messages,
+            "temperature": temperature,
+            "max_tokens": max_output_tokens,
+        },
+        timeout=30,
+    )
+    response.raise_for_status()
+    payload = response.json()
+    choices = payload.get("choices") or []
+    answer = ((choices[0].get("message") or {}).get("content") or "").strip() if choices else ""
+    if not answer:
+        raise RuntimeError("The fallback language model returned an empty answer.")
+    return answer
+
+
+def _call_text_model(contents, system_instruction=None, temperature=0.2, max_output_tokens=2048):
+    has_gemini = bool(os.getenv("GEMINI_API_KEY"))
+    has_groq = bool(os.getenv("GROQ_API_KEY"))
+
+    if has_gemini:
+        try:
+            return _generate_with_gemini(
+                contents,
+                system_instruction=system_instruction,
+                temperature=temperature,
+                max_output_tokens=max_output_tokens,
+            )
+        except Exception as error:
+            if not has_groq:
+                raise
+            logger.warning(
+                "Primary Gemini provider failed (%s); falling back to Groq.",
+                type(error).__name__,
+            )
+            return _generate_with_groq(
+                contents,
+                system_instruction=system_instruction,
+                temperature=temperature,
+                max_output_tokens=min(max_output_tokens, 1024),
+            )
+
+    if has_groq:
+        return _generate_with_groq(
+            contents,
+            system_instruction=system_instruction,
+            temperature=temperature,
+            max_output_tokens=min(max_output_tokens, 1024),
+        )
+
+    raise RuntimeError("GEMINI_API_KEY is not configured.")
+
+
+def rewrite_search_query(question, history_context):
+    prompt = (
+        "Given this health discussion history and follow-up question, rewrite the follow-up "
+        "into a concise, standalone medical search query that explicitly names the condition, "
+        "symptom, or subject being discussed. Output ONLY the standalone search query without explanations or quotes.\n\n"
+        f"History:\n{history_context}\n\n"
+        f"Follow-up: {question}\n\n"
+        "Standalone query:"
+    )
+    standalone = _call_text_model(prompt, temperature=0.0, max_output_tokens=64)
+    return standalone.strip().strip("\"'")
 
 
 def generate_answer(question, evidence, history=None):
@@ -51,16 +176,9 @@ def generate_answer(question, evidence, history=None):
 
     contents = f"{history_block}Evidence:\n{context}\n\nQuestion: {question}"
 
-    response = get_gemini_client().models.generate_content(
-        model=os.getenv("GEMINI_MODEL", DEFAULT_GEMINI_MODEL),
-        contents=contents,
-        config=types.GenerateContentConfig(
-            system_instruction=system_instruction,
-            temperature=0.2,
-            max_output_tokens=800,
-        ),
+    return _call_text_model(
+        contents,
+        system_instruction=system_instruction,
+        temperature=0.2,
+        max_output_tokens=2048,
     )
-    answer = (response.text or "").strip()
-    if not answer:
-        raise RuntimeError("The language model returned an empty answer.")
-    return answer

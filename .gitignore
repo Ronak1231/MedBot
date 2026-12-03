@@ -9,5 +9,6 @@ node_modules/
 dist/
 .pytest_cache/
 .ruff_cache/
+.fastembed_cache/
 build/
 *.spec

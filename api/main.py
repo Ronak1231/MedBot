@@ -19,7 +19,7 @@ from api.database import (
     search_documents,
 )
 from api.embeddings import embed_text
-from api.providers import generate_answer
+from api.providers import generate_answer, rewrite_search_query
 from api.settings import allowed_origins
 from api.sources import search_medlineplus, search_pubmed
 
@@ -133,6 +133,11 @@ def gemini_error_detail(error):
         status_code = 0
 
     invalid_key = "api key" in error_text or "api_key" in error_text
+    if "location is not supported" in error_text or "failed_precondition" in error_text:
+        return (
+            "The AI provider is not available from the server's current region. "
+            "Please redeploy the API in a supported region (such as US Oregon) or configure a fallback provider."
+        )
     if status_code in (400, 401, 403) and (invalid_key or status_code in (401, 403)):
         return "The AI provider rejected its API key. Please contact the site administrator."
     if status_code == 429:
@@ -188,30 +193,10 @@ def contextualize_query(question: str, history: list[dict]) -> str:
     if len(question.split()) > 10 and not referential_pattern.search(question):
         return question
 
-    if os.getenv("GEMINI_API_KEY"):
+    if os.getenv("GEMINI_API_KEY") or os.getenv("GROQ_API_KEY"):
         try:
-            from api.providers import get_gemini_client
-            from api.settings import DEFAULT_GEMINI_MODEL
-            from google.genai import types
-
             history_context = "\n".join(recent_turns)
-            prompt = (
-                "Given this health discussion history and follow-up question, rewrite the follow-up "
-                "into a concise, standalone medical search query that explicitly names the condition, "
-                "symptom, or subject being discussed. Output ONLY the standalone search query without explanations or quotes.\n\n"
-                f"History:\n{history_context}\n\n"
-                f"Follow-up: {question}\n\n"
-                "Standalone query:"
-            )
-            response = get_gemini_client().models.generate_content(
-                model=os.getenv("GEMINI_MODEL", DEFAULT_GEMINI_MODEL),
-                contents=prompt,
-                config=types.GenerateContentConfig(
-                    temperature=0.0,
-                    max_output_tokens=30,
-                ),
-            )
-            standalone = (response.text or "").strip().strip('"\'')
+            standalone = rewrite_search_query(question, history_context)
             if standalone and len(standalone) <= 200:
                 logger.info("Contextualized search query from '%s' to '%s'", question, standalone)
                 return standalone
@@ -309,7 +294,7 @@ def chat(
         )
         return ChatResponse(answer=answer, sources=[source], warnings=warnings)
 
-    if not os.getenv("GEMINI_API_KEY"):
+    if not os.getenv("GEMINI_API_KEY") and not os.getenv("GROQ_API_KEY"):
         raise HTTPException(
             status_code=503,
             detail="The AI answer service is not configured. Please contact the site administrator.",
@@ -355,5 +340,4 @@ def chat(
     ]
     source_data = [source.model_dump() for source in sources]
     persist_chat_exchange(session_id, question, answer, source_data, warnings)
-    return ChatResponse(answer=answer, sources=sources, warnings=warnings)
     return ChatResponse(answer=answer, sources=sources, warnings=warnings)
