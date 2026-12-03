@@ -140,6 +140,8 @@ def gemini_error_detail(error):
         )
     if status_code in (400, 401, 403) and (invalid_key or status_code in (401, 403)):
         return "The AI provider rejected its API key. Please contact the site administrator."
+    if status_code == 404 or "not found" in error_text:
+        return "The configured AI model is unavailable. Please set GEMINI_MODEL to gemini-2.5-flash."
     if status_code == 429:
         return "The AI provider is rate-limited or out of quota. Please try again later."
     if status_code in (500, 502, 503, 504):

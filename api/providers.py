@@ -6,7 +6,7 @@ import requests
 from google import genai
 from google.genai import errors as genai_errors, types
 
-from api.settings import DEFAULT_GEMINI_MODEL, DEFAULT_GROQ_MODEL
+from api.settings import DEFAULT_GEMINI_MODEL, DEFAULT_GROQ_MODEL, FALLBACK_GEMINI_MODELS
 
 logger = logging.getLogger(__name__)
 GROQ_CHAT_COMPLETIONS_URL = "https://api.groq.com/openai/v1/chat/completions"
@@ -20,8 +20,22 @@ def get_gemini_client():
     return genai.Client(api_key=api_key)
 
 
-def _generate_with_gemini(contents, system_instruction=None, temperature=0.2, max_output_tokens=2048):
-    model = os.getenv("GEMINI_MODEL", DEFAULT_GEMINI_MODEL)
+def _gemini_candidate_models():
+    configured = (os.getenv("GEMINI_MODEL") or DEFAULT_GEMINI_MODEL).strip() or DEFAULT_GEMINI_MODEL
+    candidates = [configured]
+    for fallback in FALLBACK_GEMINI_MODELS:
+        if fallback not in candidates:
+            candidates.append(fallback)
+    return candidates
+
+
+def _is_model_unavailable_error(error):
+    code = getattr(error, "code", None)
+    text = str(error).casefold()
+    return code == 404 or "not found" in text or "not supported for generatecontent" in text
+
+
+def _call_gemini_model(model, contents, system_instruction, temperature, max_output_tokens):
     config = {
         "temperature": temperature,
         # Thinking tokens count against this limit; too small = empty answer.
@@ -33,22 +47,50 @@ def _generate_with_gemini(contents, system_instruction=None, temperature=0.2, ma
         config["thinking_config"] = types.ThinkingConfig(thinking_budget=0)
 
     try:
-        response = get_gemini_client().models.generate_content(
+        return get_gemini_client().models.generate_content(
             model=model,
             contents=contents,
             config=types.GenerateContentConfig(**config),
         )
     except genai_errors.ClientError as error:
         # Some models reject thinking_budget=0: retry once without it.
-        if getattr(error, "code", None) == 400 and "thinking" in str(error).lower() and "thinking_config" in config:
+        if (
+            getattr(error, "code", None) == 400
+            and "thinking" in str(error).lower()
+            and "thinking_config" in config
+        ):
             config.pop("thinking_config")
-            response = get_gemini_client().models.generate_content(
+            return get_gemini_client().models.generate_content(
                 model=model,
                 contents=contents,
                 config=types.GenerateContentConfig(**config),
             )
-        else:
+        raise
+
+
+def _generate_with_gemini(contents, system_instruction=None, temperature=0.2, max_output_tokens=2048):
+    candidates = _gemini_candidate_models()
+    last_error = None
+    response = None
+
+    for index, model in enumerate(candidates):
+        try:
+            response = _call_gemini_model(
+                model,
+                contents,
+                system_instruction,
+                temperature,
+                max_output_tokens,
+            )
+            break
+        except genai_errors.ClientError as error:
+            last_error = error
+            if _is_model_unavailable_error(error) and index < len(candidates) - 1:
+                logger.warning("Gemini model '%s' unavailable; trying fallback model.", model)
+                continue
             raise
+    else:
+        raise last_error
 
     answer = (response.text or "").strip()
     if not answer:
